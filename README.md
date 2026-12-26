@@ -90,7 +90,7 @@
 
 ## 📥 Быстрый старт
 
-**[⬇️ Скачать ModuleFunPay.exe](https://github.com/Feelameent/ModuleFunPay-Bot/releases/latest/download/ModuleFunPay.exe)** (Windows 10/11, 83 МБ)
+**[⬇️ Скачать ModuleFunPay.exe](https://github.com/Feelameent/ModuleFunPay-Bot/releases/latest/download/ModuleFunPay.exe)** (Windows 10/11, около 100 МБ)
 
 1. **Скачайте и откройте файл.** Если Windows покажет предупреждение, нажмите «Подробнее», потом «Выполнить в любом случае». Бот установится сам, на рабочем столе появится значок.
 2. **Создайте бота в Telegram.** Откройте [@BotFather](https://t.me/BotFather), отправьте `/newbot`, придумайте название и юзернейм с `_bot` на конце. В ответ придёт токен: длинная строка с цифрами и буквами.
