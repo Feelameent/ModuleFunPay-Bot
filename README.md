@@ -1,8 +1,28 @@
-# 🤖 Module FunPay
+# 🤖 Module FunPay: бесплатный бот для FunPay
 
-Telegram-бот для продавцов на [FunPay](https://funpay.com). Он выдаёт товары, отвечает покупателям, поднимает лоты и выводит деньги, а вы управляете магазином из Telegram.
+[![Telegram: канал](https://img.shields.io/badge/Telegram-%D0%BA%D0%B0%D0%BD%D0%B0%D0%BB-0088CC?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/ModuleProject) [![Сообщество: чат](https://img.shields.io/badge/%D0%A1%D0%BE%D0%BE%D0%B1%D1%89%D0%B5%D1%81%D1%82%D0%B2%D0%BE-%D1%87%D0%B0%D1%82-2AABEE?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/ModuleProject_chat) [![Плагины: бота](https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D0%B3%D0%B8%D0%BD%D1%8B-%D0%B1%D0%BE%D1%82%D0%B0-5FA800?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTIwLjUsMTFIMTlWN0MxOSw1Ljg5IDE4LjEsNSAxNyw1SDEzVjMuNUEyLjUsMi41IDAgMCwwIDEwLjUsMUEyLjUsMi41IDAgMCwwIDgsMy41VjVINEEyLDIgMCAwLDAgMiw3VjEwLjhIMy41QzUsMTAuOCA2LjIsMTIgNi4yLDEzLjVDNi4yLDE1IDUsMTYuMiAzLjUsMTYuMkgyVjIwQTIsMiAwIDAsMCA0LDIySDcuOFYyMC41QzcuOCwxOSA5LDE3LjggMTAuNSwxNy44QzEyLDE3LjggMTMuMiwxOSAxMy4yLDIwLjVWMjJIMTdBMiwyIDAgMCwwIDE5LDIwVjE2SDIwLjVBMi41LDIuNSAwIDAsMCAyMywxMy41QTIuNSwyLjUgMCAwLDAgMjAuNSwxMVoiLz48L3N2Zz4%3D&logoColor=white)](https://moduleproject.ru/plugins) [![Сайт: moduleproject.ru](https://img.shields.io/badge/%D0%A1%D0%B0%D0%B9%D1%82-moduleproject.ru-6C63E8?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjkuNSIvPjxlbGxpcHNlIGN4PSIxMiIgY3k9IjEyIiByeD0iNC4yIiByeT0iOS41Ii8%2BPHBhdGggZD0iTTIuNSAxMmgxOSIvPjwvZz48L3N2Zz4%3D&logoColor=white)](https://moduleproject.ru)
 
-Бот работает на вашем компьютере или сервере. [Как его запустить](#-как-запустить-бота-на-своём-компьютере)
+Бесплатный Telegram-бот с открытым кодом для продавцов на [FunPay](https://funpay.com): автовыдача, автоответчик, автоподнятие лотов и вывод денег. Магазином вы управляете из Telegram.
+
+Бот работает на вашем компьютере или сервере. [Как его запустить](#-быстрый-старт)
+
+## 🗺️ Навигация
+
+- [Что умеет бот](#-что-умеет-бот)
+  - [Заказы](#-заказы)
+  - [Общение с покупателями](#-общение-с-покупателями)
+  - [Лоты](#-лоты)
+  - [Финансы](#-финансы)
+  - [Статистика](#-статистика)
+  - [Уведомления](#-уведомления)
+  - [Прочее](#%EF%B8%8F-прочее)
+- [Дополнительные плагины](#-дополнительные-плагины)
+- [Быстрый старт](#-быстрый-старт)
+  - [Подключение аккаунта FunPay](#подключите-аккаунт-funpay)
+  - [Работа 24/7 на сервере](#если-бот-должен-работать-247)
+  - [Обновления](#обновления)
+- [Запуск из исходников](#-запуск-из-исходников)
+- [Контакты](#-контакты)
 
 ## ✨ Что умеет бот
 
@@ -70,7 +90,7 @@ Telegram-бот для продавцов на [FunPay](https://funpay.com). О�
 
 ## 📥 Быстрый старт
 
-**[⬇️ Скачать ModuleFunPay.exe](https://github.com/markiz143/ModuleFunPay-Bot/releases/latest/download/ModuleFunPay.exe)** (Windows 10/11, 83 МБ)
+**[⬇️ Скачать ModuleFunPay.exe](https://github.com/Feelameent/ModuleFunPay-Bot/releases/latest/download/ModuleFunPay.exe)** (Windows 10/11, 83 МБ)
 
 1. **Скачайте и откройте файл.** Если Windows покажет предупреждение, нажмите «Подробнее», потом «Выполнить в любом случае». Бот установится сам, на рабочем столе появится значок.
 2. **Создайте бота в Telegram.** Откройте [@BotFather](https://t.me/BotFather), отправьте `/newbot`, придумайте название и юзернейм с `_bot` на конце. В ответ придёт токен: длинная строка с цифрами и буквами.
@@ -104,7 +124,7 @@ Telegram-бот для продавцов на [FunPay](https://funpay.com). О�
 Нужны Python 3.11 и PostgreSQL с пустой базой.
 
 ```
-git clone https://github.com/markiz143/ModuleFunPay-Bot.git
+git clone https://github.com/Feelameent/ModuleFunPay-Bot.git
 cd ModuleFunPay-Bot
 python -m venv .venv
 .venv\Scripts\activate        # Linux: source .venv/bin/activate
