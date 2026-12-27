@@ -1,3 +1,4 @@
+import contextlib
 import logging
 
 from aiogram import Bot, Dispatcher, F
@@ -191,6 +192,8 @@ def create_dispatcher(redis_url: str) -> Dispatcher:
     from aiogram.exceptions import TelegramBadRequest
     from aiogram.types import ErrorEvent
 
+    from telegram.middlewares.fast_callback_answer import worth_telling
+
     @dp.errors()
     async def _global_error_handler(event: ErrorEvent):
         exc = event.exception
@@ -203,6 +206,10 @@ def create_dispatcher(redis_url: str) -> Dispatcher:
             str(exc),
             exc_info=(type(exc), exc, exc.__traceback__),
         )
+        message = event.update.message
+        if message is not None and message.from_user is not None and worth_telling(exc):  # a press is answered by its middleware
+            with contextlib.suppress(Exception):
+                await message.answer(get_strings(message.from_user.id).err_something_wrong)
         return False
 
     return dp

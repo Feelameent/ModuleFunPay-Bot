@@ -204,7 +204,7 @@ async def receive_page(message: Message, state: FSMContext, bot: Bot, **kwargs: 
         return
     total = int(stored["total"])
     text = (message.text or "").strip()
-    if not text.isdigit() or not 1 <= int(text) <= total:
+    if not text.isdecimal() or not 1 <= int(text) <= total:
         try:
             await bot.edit_message_text(
                 _prompt_text(int(stored["page"]), total, f"Нужно число от 1 до {total}."),

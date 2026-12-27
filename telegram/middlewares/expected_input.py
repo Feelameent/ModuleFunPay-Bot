@@ -1,10 +1,14 @@
 """A picture, sticker, voice or file sent where the bot waits for text gets an answer, not silence."""
 from __future__ import annotations
 
+import sys
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware
+from aiogram.fsm.state import StatesGroup
 from aiogram.types import Message, TelegramObject
+
+from plugin_platform import registry
 
 TEXT_ONLY = "❌ Сюда подойдёт только текст. Напишите его сообщением."
 TEXT_OR_PHOTO = "❌ Сюда подойдёт только текст или картинка."
@@ -39,6 +43,22 @@ def _expected() -> dict[str, tuple[frozenset[str], str]]:
         expected[str(item.state)] = (frozenset({"photo"}), TEXT_OR_PHOTO)
     for item in (s.DeliverySG.waiting_add_products, s.DeliverySG.waiting_add_products_file):
         expected[str(item.state)] = (frozenset({"document"}), TEXT_OR_FILE)
+    return _of_plugins() | expected
+
+
+def _of_plugins() -> dict[str, tuple[frozenset[str], str]]:
+    """A plugin that waits for a file (its state has «import» in the name) answers itself, the rest wait for text."""
+    expected = {}
+    for plugin in registry.plugins():
+        module = sys.modules.get(f"{registry.NAMESPACE}.{plugin.slug}.states")
+        for group in vars(module).values() if module else ():
+            if not isinstance(group, type) or not issubclass(group, StatesGroup):
+                continue
+            for item in group.__states__:
+                name = str(item.state)
+                if "import" not in name:
+                    # the consultant takes long texts as files
+                    expected[name] = (frozenset({"document"}), TEXT_OR_FILE) if name.endswith(":text_input") else (frozenset(), TEXT_ONLY)
     return expected
 
 

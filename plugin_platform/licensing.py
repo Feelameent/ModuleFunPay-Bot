@@ -137,6 +137,8 @@ def problem(slug: str) -> str | None:
     if now < lease["issued"] - _CLOCK_SLACK:
         return "Часы на сервере отстают. Исправьте время, и плагин включится сам."
     if now >= lease["expires"]:
+        if licence.get("got", 0) - lease["issued"] > _CLOCK_SLACK:
+            return "Часы на сервере спешат. Исправьте время, и плагин включится сам."
         return "Давно нет связи с сайтом. Плагин включится сам, когда связь появится."
     plugin = lease["plugins"].get(slug)
     if plugin is None or (plugin["until"] and now >= plugin["until"]):
@@ -251,7 +253,7 @@ async def activate(data: bytes, telegram_id: int, bot_id: int, bot_name: str) ->
         lease = json.loads(answer)
         licence = {"server": server, "install": json.loads(base64.b64decode(lease["body"]))["install"],
                    "seal_key": _hide(seal.private_bytes_raw()), "sign_key": _hide(sign.private_bytes_raw()),
-                   "lease": lease}
+                   "lease": lease, "got": time.time()}
         _lease(licence)
         await asyncio.to_thread(_write, licence)
         if _open_line is not None:
@@ -266,11 +268,19 @@ async def refresh() -> Report:
             raise PluginError("Добавьте загрузчик с сайта.")
         sign = Ed25519PrivateKey.from_private_bytes(_show(licence["sign_key"]))
         answer = await _ask(licence["server"], "lease", _state_body(), sign, licence["install"])
-        fresh = {**licence, "lease": json.loads(answer)}
+        fresh = {**licence, "lease": json.loads(answer), "got": time.time()}
         if _lease(fresh)["issued"] < _lease(licence)["issued"]:
             raise PluginError(_NO_SITE)
         await asyncio.to_thread(_write, fresh)
         return await _fetch(fresh, everything=False)
+
+
+def _intact(entry: installer.SealedEntry, licence: dict[str, Any], slug: str) -> bool:
+    try:
+        _unseal(entry.file.read_bytes(), licence, slug, entry.version)
+        return True
+    except (OSError, PluginError):
+        return False
 
 
 async def _fetch(licence: dict[str, Any], *, everything: bool) -> Report:
@@ -286,7 +296,12 @@ async def _fetch(licence: dict[str, Any], *, everything: bool) -> Report:
                 report.preparing.append(plugin["name"])
             continue
         if entry is not None and entry.version == version and entry.install == licence["install"]:
-            continue
+            # A file lost or damaged on the disk comes again, once a day at most: something may keep deleting it.
+            repaired = licence.setdefault("repaired", {})
+            if time.time() - repaired.get(slug, 0) < 24 * 3600 or await asyncio.to_thread(_intact, entry, licence, slug):
+                continue
+            repaired[slug] = time.time()
+            await asyncio.to_thread(_write, licence)
         try:
             sealed = await _ask(licence["server"], "plugin", {"slug": slug, "version": version}, sign,
                                 licence["install"], limit=plugin_package.MAX_PACKAGE_SIZE + 1024)

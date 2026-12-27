@@ -323,7 +323,10 @@ class Launcher:
 
     def begin(self) -> None:
         path = self.data / "update.json"
-        wanted = read_json(path).get("version", "")
+        try:
+            wanted = read_json(path).get("version", "")
+        except (ValueError, AttributeError):
+            wanted = ""  # a damaged file must not stop the bot at every start
         path.unlink(missing_ok=True)
         if self.state["trial"] or not self.usable(wanted) or key_of(wanted) <= key_of(self.state["version"]):
             return
@@ -338,13 +341,19 @@ class Launcher:
                        "version": wanted, "database": copy}
         self.save()
 
+    def forget(self, name: str) -> None:
+        try:
+            self.database.drop(name)
+        except (RuntimeError, subprocess.SubprocessError) as error:
+            self.log(f"{name} was not removed: {error}")
+
     def accept(self) -> None:
         trial, old_backup = self.state["trial"], self.state["backup"]
         self.state |= {"trial": None, "previous": trial["version"], "backup": trial["database"], "accepted": time.time()}
         self.save()
         self.log(f"updated {trial['version']} -> {self.state['version']}")
         if old_backup:
-            self.database.drop(old_backup)
+            self.forget(old_backup)
         self.clean()
         self.renew_self()
 
@@ -355,7 +364,7 @@ class Launcher:
         self.save()
         self.log(f"{bad} did not start, back to {trial['version']}")
         self.keep_log(bad)
-        self.database.drop(copy)
+        self.forget(copy)
 
     def leave(self) -> None:
         bad = self.state["version"]
@@ -450,6 +459,7 @@ class Launcher:
         stops = falls = 0
         while True:
             show("wait", "Это займёт до минуты")
+            self.database.start()  # it may have stopped together with the bot
             self.begin()
             bot = Bot(self)
             try:

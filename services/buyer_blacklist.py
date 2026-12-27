@@ -66,11 +66,9 @@ def invalidate(account_id: int | None = None) -> None:
 
 def parse_user_id(raw: str | None) -> int | None:
     text = str(raw or "").strip()
-    if text.isdigit():
-        value = int(text)
-        return value if value > 0 else None
-    match = _PROFILE_RE.search(text)
-    return int(match.group(1)) if match else None
+    match = None if text.isdecimal() else _PROFILE_RE.search(text)
+    value = int(match.group(1) if match else text if text.isdecimal() else 0)
+    return value if 0 < value < 2**31 else None
 
 
 class BlacklistInputError(ValueError):

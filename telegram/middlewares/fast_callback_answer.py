@@ -6,17 +6,31 @@ and a text that comes later still reaches the user, as a message.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import html
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiogram import BaseMiddleware
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.types import CallbackQuery, TelegramObject
+
+from telegram.locales import get_strings
 
 logger = logging.getLogger("telegram.fast_callback_answer")
 
 ACK_AFTER_SECONDS = 1.0
+
+# Nothing is broken here: the screen already looks so, or Telegram itself does not take messages now.
+_QUIET = ("message is not modified", "query is too old", "message to edit not found", "message to delete not found")
+
+
+def worth_telling(error: Exception) -> bool:
+    if isinstance(error, (TelegramNetworkError, TelegramRetryAfter, TelegramForbiddenError)):
+        return False
+    return not (isinstance(error, TelegramBadRequest) and any(text in str(error).lower() for text in _QUIET))
+
 
 SELF_ANSWERED_PREFIXES: tuple[str, ...] = ("set_tka:check:",)
 
@@ -87,6 +101,11 @@ class FastCallbackAnswerMiddleware(BaseMiddleware):
         object.__setattr__(event, "answer", fast_answer)
         try:
             return await handler(event, data)
+        except Exception as error:
+            if worth_telling(error):
+                with contextlib.suppress(Exception):
+                    await fast_answer(get_strings(event.from_user.id).err_something_wrong, show_alert=True)
+            raise
         finally:
             timer.cancel()
             acknowledge()

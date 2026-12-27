@@ -1396,9 +1396,6 @@ async def handle_reply_text(
     user_id = message.from_user.id
     reply_data = await state.get_data()
 
-    if not reply_data:
-        return
-
     account_id = reply_data.get("account_id")
     chat_id = reply_data.get("chat_id")
     prompt_message_id = reply_data.get("prompt_message_id")
@@ -1487,9 +1484,6 @@ async def handle_reply_photo(
     worker_manager = kwargs.get("worker_manager")
     user_id = message.from_user.id
     reply_data = await state.get_data()
-
-    if not reply_data:
-        return
 
     account_id = reply_data.get("account_id")
     chat_id = reply_data.get("chat_id")

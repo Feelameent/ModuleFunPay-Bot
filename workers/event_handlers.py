@@ -897,7 +897,7 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
                 f"⚠️ <b>Недостаточно товаров для автовыдачи</b>\n\n"
                 f"📦 Аккаунт: <code>{fp_account.username}</code>\n"
                 f"🛒 Лот: <code>{html.escape(lot_description)}</code>\n"
-                f"👤 Покупатель: <code>{event.buyer}</code>\n"
+                f"👤 Покупатель: <code>{_escape_html(event.buyer)}</code>\n"
                 f"📋 Заказ: <code>#{event.order_id}</code>\n\n"
                 f"Требуется: <b>{deliver_count} шт.</b>\n"
                 f"Доступно: <b>{len(products)} шт.</b>\n\n"
@@ -1033,7 +1033,7 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
                 bot, user_id, account_id, "delivery_error",
                 f"⚠️ <b>Результат автовыдачи не подтверждён</b>\n\n"
                 f"Заказ: <code>#{event.order_id}</code>\n"
-                f"Покупатель: {event.buyer}\n"
+                f"Покупатель: {_escape_html(event.buyer)}\n"
                 f"Товар сохранён в резерве, чтобы исключить повторную выдачу.\n\n"
                 f"Проверьте чат заказа перед ручными действиями.",
                 f"⚠️ Проверьте автовыдачу #{event.order_id}",
@@ -1890,7 +1890,7 @@ def handle_order_status_changed(
                     confirmed_order = ConfirmedOrder(
                         account_id=account_id,
                         order_id=event.order_id,
-                        confirmed_at=datetime.fromtimestamp(time.time()),
+                        confirmed_at=now,
                         amount=event.price,
                         currency="₽",
                     )
@@ -2779,7 +2779,7 @@ def _handle_auto_refund(bot, account_id, user_id, fp_account, settings, event, s
                 stars_display = "⭐" * stars
                 text = (
                     f"🔄 {notice_text}\n\n"
-                    f"📦 <code>#{event.order_id}</code> • {event.buyer} • {stars_display} • {price} ₽"
+                    f"📦 <code>#{event.order_id}</code> • {_escape_html(event.buyer)} • {stars_display} • {price} ₽"
                 )
                 from aiogram.utils.keyboard import InlineKeyboardBuilder
                 _kb_builder = InlineKeyboardBuilder()

@@ -29,6 +29,8 @@ from funpay_api.exceptions import (
     OfferSlotLimitError,
     RequestError,
     ProxyError,
+    RefundRefused,
+    RequestCancelled,
 )
 from services.funpay_message_limits import (
     FUNPAY_MESSAGE_MAX_CHARS,
@@ -1656,7 +1658,26 @@ class Account:
 
         return response.json().get("content", "")
 
-    def refund(self, order_id: str):
+    def refund(self, order_id: str) -> bool:
+        """True when the money went back; a lost answer is checked on the page of the order before a new attempt."""
+        for pause in (1, 3, None):
+            try:
+                self._request_refund(order_id)
+                return True
+            except (RequestCancelled, RefundRefused):
+                raise
+            except (RequestError, ProxyError):
+                try:
+                    if self.get_order_details(order_id)["status"] == "refunded":
+                        return True
+                except Exception as details_error:
+                    logger.info("Refund of %s: the order was not read: %s", order_id, type(details_error).__name__)
+                if pause is None:
+                    raise
+                time.sleep(pause)
+        return False
+
+    def _request_refund(self, order_id: str) -> None:
         if not self.csrf_token:
             raise RequestError("CSRF токен не найден. Аккаунт не инициализирован.")
 
@@ -1675,12 +1696,11 @@ class Account:
 
         try:
             json_response = response.json()
-            if json_response.get("error"):
-                error_msg = json_response.get("msg", "Неизвестная ошибка")
-                raise RequestError(f"Ошибка возврата: {error_msg}")
-        except (ValueError, KeyError):
-            if response.status_code != 200:
-                raise RequestError(f"Ошибка возврата: HTTP {response.status_code}")
+            failed = bool(json_response.get("error"))
+        except (ValueError, AttributeError) as error:  # a page instead of an answer: nothing was returned
+            raise RequestError("FunPay не подтвердил возврат") from error
+        if failed:
+            raise RefundRefused(f"Ошибка возврата: {json_response.get('msg') or 'Неизвестная ошибка'}")
 
     def get_categories(self) -> list[dict]:
         if not self.id:

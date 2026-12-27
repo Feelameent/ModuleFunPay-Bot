@@ -14,6 +14,10 @@ class OfferSlotLimitError(RequestError):
     pass
 
 
+class RefundRefused(RequestError):
+    """FunPay has answered «no»: asking again changes nothing."""
+
+
 class RequestCancelled(RequestError):
     pass
 

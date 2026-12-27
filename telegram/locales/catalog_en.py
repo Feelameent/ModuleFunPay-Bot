@@ -28,7 +28,6 @@ CATALOG: dict[str, str] = {
     "Ошибка удаления отзыва: {0}": "Review deletion error: {0}",
     "CSRF токен не найден. Аккаунт не инициализирован.": "CSRF token not found. Account is not initialized.",
     "Ошибка возврата: {0}": "Refund error: {0}",
-    "Ошибка возврата: HTTP {0}": "Refund error: HTTP {0}",
     "Нет подкатегорий": "No subcategories",
     "Лот {0} не найден": "Lot {0} not found",
     "Форма редактирования лота {0} не найдена": "Edit form of lot {0} not found",
@@ -1850,6 +1849,7 @@ CATALOG: dict[str, str] = {
     'Загрузчик добавлен для другого бота. Скачайте новый на сайте.': 'The loader was added for another bot. Download a new one on the site.',
     'Бот отвязан на сайте. Чтобы включить плагины, скачайте новый загрузчик.': 'The bot is unlinked on the site. To turn the plugins on, download a new loader.',
     'Часы на сервере отстают. Исправьте время, и плагин включится сам.': 'The server clock is behind. Fix the time and the plugin turns on by itself.',
+    'Часы на сервере спешат. Исправьте время, и плагин включится сам.': 'The server clock is ahead. Fix the time and the plugin turns on by itself.',
     'Давно нет связи с сайтом. Плагин включится сам, когда связь появится.': 'No connection to the site for a long time. The plugin turns on by itself when the connection returns.',
     'Плагин отключён на сайте.': 'The plugin is turned off on the site.',
     'Плагин ещё скачивается с сайта.': 'The plugin is still being downloaded from the site.',
@@ -1925,4 +1925,6 @@ CATALOG: dict[str, str] = {
     "Нужен файл .json": "A .json file is needed",
     "Файл не подходит или повреждён": "The file is wrong or damaged",
     "В файле нет лотов": "There are no lots in the file",
+    "FunPay не подтвердил возврат": "FunPay did not confirm the refund",
+    "Ошибка возврата": "Refund error",
 }

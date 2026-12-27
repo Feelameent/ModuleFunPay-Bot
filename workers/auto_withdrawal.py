@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -75,7 +75,7 @@ async def auto_withdrawal_loop(manager, account_id: int, fp_account, user_id: in
 
 
 async def _already_withdrawn_in_period(session, account_id: int, schedule: str) -> bool:
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     if schedule == "daily":
         cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
     elif schedule == "weekly":
@@ -308,7 +308,7 @@ def _reserve_withdrawal_operation(
         log.error_message = None
         log.completed_at = None
         if existing_log is None:
-            log.created_at = datetime.utcnow()
+            log.created_at = datetime.now(timezone.utc)
         session.add(log)
         try:
             session.commit()
@@ -335,7 +335,7 @@ def _finish_withdrawal_operation(
         if commission is not None:
             log.commission = commission
         log.error_message = error_message
-        log.completed_at = datetime.utcnow()
+        log.completed_at = datetime.now(timezone.utc)
         session.commit()
 
 
@@ -408,7 +408,7 @@ async def _perform_withdrawal(
     withdrawal_log.error_message = None
     withdrawal_log.completed_at = None
     if existing_log is None:
-        withdrawal_log.created_at = datetime.utcnow()
+        withdrawal_log.created_at = datetime.now(timezone.utc)
     session.add(withdrawal_log)
     try:
         await session.commit()
@@ -454,7 +454,7 @@ async def _perform_withdrawal(
         withdrawal_log.status = "completed"
         withdrawal_log.withdrawal_id = result.get("withdrawal_id")
         withdrawal_log.commission = commission
-        withdrawal_log.completed_at = datetime.utcnow()
+        withdrawal_log.completed_at = datetime.now(timezone.utc)
         await session.commit()
 
         _send_success_notification(
@@ -470,7 +470,7 @@ async def _perform_withdrawal(
     except RequestError as e:
         withdrawal_log.status = "failed"
         withdrawal_log.error_message = "Не удалось выполнить вывод."
-        withdrawal_log.completed_at = datetime.utcnow()
+        withdrawal_log.completed_at = datetime.now(timezone.utc)
         await session.commit()
 
         _send_error_notification(
@@ -484,7 +484,7 @@ async def _perform_withdrawal(
         withdrawal_log.error_message = (
             "Не удалось подтвердить результат вывода."
         )
-        withdrawal_log.completed_at = datetime.utcnow()
+        withdrawal_log.completed_at = datetime.now(timezone.utc)
         await session.commit()
         _send_error_notification(
             bot,

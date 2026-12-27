@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from bs4 import BeautifulSoup
 from lxml import html as lxml_html
 from funpay_api.account import RUNNER_MAX_CHAT_NODES, strip_invisible_suffix
+from funpay_api.exceptions import AuthenticationError
 from funpay_api.staff import kind_from_html, known_kind as known_staff_kind
 
 if TYPE_CHECKING:
@@ -366,6 +367,9 @@ class Runner:
                         attempts,
                         exc,
                     )
+                    if attempt + 1 == attempts and isinstance(exc, AuthenticationError) and "golden_key" in str(exc):
+                        # FunPay logged the seller out: the poller must tell them, not go on silently for days
+                        raise
                 else:
                     saved_count = len(self._saved_orders or {})
                     expected_minimum = min(saved_count, 50)

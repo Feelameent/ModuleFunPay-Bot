@@ -109,7 +109,15 @@ async def priority_event_worker_loop(
 
     async def process(task: ClaimedEventTask) -> None:
         nonlocal processed_total, failed_total
-        event, skip_auto_responses = deserialize_event(task.payload_json)
+        try:
+            event, skip_auto_responses = deserialize_event(task.payload_json)
+        except Exception as error:
+            # Written by a newer version before a rollback: one unreadable record must not stop all the others.
+            logger.error("[%s] Durable event %s cannot be read: %s", account_id, task.id, error)
+            failed_total += 1
+            if await runtime.run_in_lane("foreground", mark_event_failed, task.id, worker_id, error) == "dead":
+                await asyncio.to_thread(_notify_dead_task, manager.bot, user_id, account_id, task, error)
+            return
         # Порядок важен внутри сообщений и внутри заказов, но сообщение не ждёт выдачу.
         lock_key = _event_stream_lock_key(event, task.stream_key)
         stream_lock = stream_locks.setdefault(lock_key, asyncio.Lock())
