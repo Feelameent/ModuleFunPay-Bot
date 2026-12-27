@@ -107,7 +107,11 @@ static class Program
             if (shown == "error") window.Close();
             else Open(link);
         });
-        Click<CheckBox>("AutoStart", delegate { AutoStart(Get<CheckBox>("AutoStart").IsChecked == true); });
+        Click<CheckBox>("AutoStart", delegate
+        {
+            bool on = Get<CheckBox>("AutoStart").IsChecked == true; // the switch has moved already, Windows does its part behind it
+            ThreadPool.QueueUserWorkItem(delegate { lock (Switching) AutoStart(on); });
+        });
         Get<TextBox>("Token").KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) Answer("Token", "SendToken"); };
         Get<TextBox>("Proxy").KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) Answer("Proxy", "SendProxy"); };
 
@@ -530,6 +534,8 @@ static class Program
         Get<CheckBox>("AutoStart").IsChecked = File.Exists(file) && File.ReadAllText(file) == "1";
     }
 
+    static readonly object Switching = new object();
+
     static void AutoStart(bool on)
     {
         bool done = (IsServer() || !on && HasTask()) && Task(on);
@@ -543,7 +549,7 @@ static class Program
             done = true;
         });
         Try(delegate { File.WriteAllText(Path.Combine(Root, @"data\autostart"), on && done ? "1" : "0"); });
-        if (window != null) Get<CheckBox>("AutoStart").IsChecked = on && done;
+        if (window != null && on && !done) window.Dispatcher.BeginInvoke(new Action(delegate { Get<CheckBox>("AutoStart").IsChecked = false; }));
     }
 
     static bool HasTask()
