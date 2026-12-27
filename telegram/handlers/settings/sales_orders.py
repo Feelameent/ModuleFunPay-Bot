@@ -1,5 +1,6 @@
 import asyncio
 import codecs
+import contextlib
 import html
 import json
 import logging
@@ -15,6 +16,7 @@ from aiogram import Router, F, Bot
 from aiogram.types import Message, CallbackQuery, LinkPreviewOptions
 from aiogram.fsm.context import FSMContext
 
+from services import active_orders
 from services.account_service import AccountService
 from services.reminder_templates import (
     REMINDER_TEMPLATE_VARIABLES_HTML,
@@ -38,6 +40,7 @@ from services.timezone_defaults import (
 )
 from telegram.keyboards.settings_sales_kb import SalesKeyboards
 from telegram.refund_confirm import refund_confirm_text, refund_done_toast
+from telegram.keyboards.ui import without_empty_log_tools
 from telegram.handlers.settings.ui import (
     settings_error,
     settings_screen,
@@ -45,6 +48,7 @@ from telegram.handlers.settings.ui import (
 )
 from telegram.settings_account_guard import settings_account_is_available, show_settings_account_unavailable
 from telegram.locales import get_strings
+from telegram.utils import LOADING_TEXT
 from telegram.states import (
     ReviewSG, ReminderSG, AutoRefundSG, DeliverySG, StateData
 )
@@ -414,7 +418,7 @@ def _review_templates_text(star: int, templates: list) -> str:
     )
 
 
-def _reviews_menu_text(settings, today_count: int) -> str:
+def _reviews_menu_text(settings) -> str:
     template = (
         settings.review_response_template
         or DEFAULT_REVIEW_RESPONSE_TEMPLATE
@@ -422,8 +426,7 @@ def _reviews_menu_text(settings, today_count: int) -> str:
     return (
         "⭐ <b>Автоответы на отзывы</b>\n\n"
         "Текущий шаблон:\n"
-        f"<blockquote><code>{escape(template)}</code></blockquote>\n\n"
-        f"⭐ Ответов за сегодня: <code>{today_count}</code>"
+        f"<blockquote><code>{escape(template)}</code></blockquote>"
     )
 
 
@@ -984,26 +987,6 @@ async def handle_af_stars_set(callback: CallbackQuery, bot: Bot, state: FSMConte
     await _set_auto_refund_stars(callback, bot, state)
 
 
-@router.callback_query(F.data.func(lambda d: d.startswith(SalesKeyboards.PREFIX_AF + ":delay:")))
-async def handle_af_delay(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    await _show_auto_refund_delay(callback, bot, state)
-
-
-@router.callback_query(F.data.func(lambda d: d.startswith(SalesKeyboards.PREFIX_AF + ":delay_set:")))
-async def handle_af_delay_set(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    await _set_auto_refund_delay(callback, bot, state)
-
-
-@router.callback_query(F.data.func(lambda d: d.startswith(SalesKeyboards.PREFIX_AF + ":delay_custom:")))
-async def handle_af_delay_custom(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    await _start_auto_refund_delay_custom(callback, bot, state)
-
-
-@router.callback_query(F.data.func(lambda d: d.startswith(SalesKeyboards.PREFIX_AF + ":delay_random:")))
-async def handle_af_delay_random(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    await _start_auto_refund_delay_random(callback, bot, state)
-
-
 @router.callback_query(F.data.func(lambda d: d.startswith(SalesKeyboards.PREFIX_AF + ":max_amount:")))
 async def handle_af_max_amount(callback: CallbackQuery, bot: Bot, state: FSMContext):
     await _show_auto_refund_max_amount(callback, bot, state)
@@ -1258,16 +1241,6 @@ async def handle_review_delay_random(message: Message, bot: Bot, state: FSMConte
     await _process_review_delay_random(message, bot, state)
 
 
-@router.message(AutoRefundSG.waiting_delay_custom)
-async def handle_auto_refund_delay_custom(message: Message, bot: Bot, state: FSMContext):
-    await _process_auto_refund_delay_custom(message, bot, state)
-
-
-@router.message(AutoRefundSG.waiting_delay_random)
-async def handle_auto_refund_delay_random(message: Message, bot: Bot, state: FSMContext):
-    await _process_auto_refund_delay_random(message, bot, state)
-
-
 @router.message(AutoRefundSG.waiting_max_amount_custom)
 async def handle_auto_refund_max_amount_custom(message: Message, bot: Bot, state: FSMContext):
     await _process_auto_refund_max_amount_custom(message, bot, state)
@@ -1341,25 +1314,15 @@ async def _upload_photo_to_funpay(message: Message, bot: Bot, account_id: int, u
         raise
 
 
-_ACTIVE_ORDERS_COUNT_TTL = 60.0
-_active_orders_count_local_cache: dict[int, tuple[float, int]] = {}
+_active_orders_count: dict[int, int] = {}
 _active_orders_count_refresh_tasks: dict[int, asyncio.Task] = {}
 
 
 async def _refresh_active_orders_count(account, account_id: int) -> None:
     try:
-        from services.redis_client import get_redis_async
-        from services.statistics_service import StatisticsService
-
-        data = await asyncio.to_thread(StatisticsService.get_active_orders, account)
-        count = len(data.get("orders", [])) if data.get("success") else 0
-        _active_orders_count_local_cache[account_id] = (time.monotonic(), count)
-        redis = await get_redis_async()
-        if redis is not None:
-            try:
-                await redis.set(f"orders:active:count:{account_id}", count, ex=60)
-            except Exception:
-                pass
+        data = await active_orders.load(account)
+        if data.get("success"):
+            _active_orders_count[account_id] = len(data.get("orders", []))
     except Exception as exc:
         logger.debug("Не удалось обновить счётчик активных заказов %s: %s", account_id, exc)
     finally:
@@ -1367,29 +1330,16 @@ async def _refresh_active_orders_count(account, account_id: int) -> None:
 
 
 async def _get_active_orders_count_cached(account, account_id: int) -> int:
-    cached_local = _active_orders_count_local_cache.get(account_id)
-    if cached_local and time.monotonic() - cached_local[0] < _ACTIVE_ORDERS_COUNT_TTL:
-        return cached_local[1]
-
-    from services.redis_client import get_redis_async
-    cache_key = f"orders:active:count:{account_id}"
-    r = await get_redis_async()
-    if r is not None:
-        try:
-            cached = await r.get(cache_key)
-            if cached is not None:
-                count = int(cached)
-                _active_orders_count_local_cache[account_id] = (time.monotonic(), count)
-                return count
-        except Exception:
-            pass
-
+    """The menu opens at once: the last known number is shown, a stale one is reloaded behind it."""
+    data = active_orders.cached(account_id)
+    if data is not None:
+        return len(data.get("orders", []))
     task = _active_orders_count_refresh_tasks.get(account_id)
     if task is None or task.done():
         _active_orders_count_refresh_tasks[account_id] = asyncio.create_task(
             _refresh_active_orders_count(account, account_id)
         )
-    return cached_local[1] if cached_local else 0
+    return _active_orders_count.get(account_id, 0)
 
 
 async def _show_sales_menu(callback: CallbackQuery, bot: Bot, state: FSMContext):
@@ -1424,13 +1374,13 @@ async def _show_sales_menu(callback: CallbackQuery, bot: Bot, state: FSMContext)
 
 async def _show_active_orders(callback: CallbackQuery, bot: Bot, state: FSMContext):
     from services.account_service import AccountService
-    from services.statistics_service import StatisticsService
 
     user_id = callback.from_user.id
     s = get_strings(user_id)
     parts = callback.data.split(":")
     account_id = int(parts[2])
-    page = int(parts[3]) if len(parts) > 3 else 1
+    refresh = parts[-1] == "refresh"
+    page = int(parts[3]) if len(parts) > 3 and not refresh else 1
 
     account = await AccountService.get_account_by_id(account_id, user_id)
     if not account:
@@ -1440,14 +1390,13 @@ async def _show_active_orders(callback: CallbackQuery, bot: Bot, state: FSMConte
 
     if callback.id != "fake":
         await callback.answer()
-    try:
-        await callback.message.edit_text(
-            settings_screen("📦 <b>Активные заказы</b>", "⏳ Загружаем активные заказы…"),
-            reply_markup=None,
-        )
-    except Exception:
-        pass
-    data = await asyncio.to_thread(StatisticsService.get_active_orders, account)
+    data = None if refresh else active_orders.cached(account_id)
+    if data is None:
+        try:
+            await callback.message.edit_text(LOADING_TEXT, reply_markup=None)
+        except Exception:
+            pass
+        data = await active_orders.load(account, fresh=refresh)
     if not data.get("success"):
         await callback.message.edit_text(
             s.err_something_wrong,
@@ -1746,6 +1695,7 @@ async def refund_active_order(callback: CallbackQuery, *, worker_manager=None) -
         )
         return False
 
+    active_orders.forget(account_id)
     await callback.answer(refund_done_toast(order_id))
     return True
 
@@ -1852,12 +1802,8 @@ async def _show_auto_delivery(callback: CallbackQuery, bot: Bot, state: FSMConte
 
     settings = await SettingsService.get_or_create_settings(account_id)
     lots_count = await SettingsService.get_lots_with_delivery_count(account_id)
-    today_count = await SettingsService.get_today_delivery_count(account_id)
 
-    text = (
-        f"🤖 <b>Автовыдача</b>\n\n"
-        f"📤 Выдач за сегодня: <code>{today_count}</code>"
-    )
+    text = "🤖 <b>Автовыдача</b>"
 
     await callback.message.edit_text(
         settings_text(text),
@@ -1865,7 +1811,6 @@ async def _show_auto_delivery(callback: CallbackQuery, bot: Bot, state: FSMConte
             account_id,
             enabled=settings.auto_delivery_enabled,
             lots_count=lots_count,
-            today_count=today_count,
             delay=settings.auto_delivery_delay,
             delay_random_min=settings.auto_delivery_delay,
             delay_random_max=settings.auto_delivery_delay_max,
@@ -2002,10 +1947,7 @@ async def _show_configured_lot_search(
 
     await callback.message.edit_text(
         settings_text(
-            "🔍 <b>Поиск лота с автовыдачей</b>\n\n"
-            "Можно указать <code>ID</code>, точное название "
-            "или часть названия лота.\n\n"
-            "⬇️ Отправьте название или ID:"
+            "🔍 Введите <code>ID</code>, точное название или часть названия лота"
         ),
         reply_markup=SalesKeyboards.configured_lot_search(account_id, s=s),
         parse_mode="HTML",
@@ -2250,8 +2192,7 @@ async def _show_product_search(callback: CallbackQuery, bot: Bot, state: FSMCont
     await callback.message.edit_text(
         settings_text("➕ Добавить товар\n\n"
         "Отправьте полное <code>название</code> лота\n"
-        "или <code>ID</code> лота для поиска.\n\n"
-        "⬇️ Отправьте название или ID:"),
+        "или <code>ID</code> лота для поиска."),
         reply_markup=SalesKeyboards.product_search(account_id, s=s),
         parse_mode="HTML",
     )
@@ -2480,8 +2421,7 @@ async def _start_add_products(callback: CallbackQuery, bot: Bot, state: FSMConte
         f"➕ Добавление товаров\n\n"
         f"Отправьте товары для автовыдачи.\n"
         f"Каждый товар с новой строки.\n\n"
-        f"Или отправьте файл <code>.txt</code> с товарами.\n\n"
-        f"⬇️ Отправьте товары:"
+        f"Или отправьте файл <code>.txt</code> с товарами."
     )
 
     await callback.message.edit_text(
@@ -2825,7 +2765,7 @@ async def _start_products_page_input(callback: CallbackQuery, bot: Bot, state: F
     await callback.message.edit_text(
         settings_text(f"📄 Переход к странице\n\n"
         f"Всего страниц: <code>{total_pages}</code>\n\n"
-        f"Введите номер страницы.\n\n⬇️ Отправьте число:"),
+        f"Введите номер страницы."),
         reply_markup=SalesKeyboards.products_page_input_cancel(account_id, s=s),
         parse_mode="HTML",
     )
@@ -3304,7 +3244,6 @@ async def _start_edit_delivery_template(callback: CallbackQuery, bot: Bot, state
         "• <code>$item</code> — товар (данные)\n"
         "• <code>$amount</code> — сумма заказа\n"
         "• <code>$my_name</code> — ваш ник\n"
-        "• <code>$photo=[PHOTO ID]</code> — фото\n"
         "• <code>$sleep=[TIME]</code> — задержка (сек)"),
         reply_markup=SalesKeyboards.edit_template_cancel(account_id, s=s),
         parse_mode="HTML",
@@ -4119,16 +4058,19 @@ async def _show_delivery_log(callback: CallbackQuery, bot: Bot, state: FSMContex
 
     await callback.message.edit_text(
         settings_text(text),
-        reply_markup=SalesKeyboards.delivery_log(
-            account_id,
-            page,
-            total_pages,
-            date_filter=(
-                date_filter.strftime("%d.%m.%Y")
-                if date_filter
-                else None
+        reply_markup=without_empty_log_tools(
+            SalesKeyboards.delivery_log(
+                account_id,
+                page,
+                total_pages,
+                date_filter=(
+                    date_filter.strftime("%d.%m.%Y")
+                    if date_filter
+                    else None
+                ),
+                s=s,
             ),
-            s=s,
+            empty=not logs, filtered=date_filter is not None,
         ),
         parse_mode="HTML",
         link_preview_options=LinkPreviewOptions(is_disabled=True))
@@ -4146,9 +4088,8 @@ async def _show_reviews_menu(callback: CallbackQuery, bot: Bot, state: FSMContex
 
     settings = await SettingsService.get_or_create_settings(account_id)
 
-    today_count = await SettingsService.get_today_review_count(account_id)
 
-    text = _reviews_menu_text(settings, today_count)
+    text = _reviews_menu_text(settings)
 
     await bot.edit_message_text(settings_text(text), chat_id=callback.message.chat.id, message_id=callback.message.message_id,
         reply_markup=SalesKeyboards.reviews_menu(
@@ -4256,8 +4197,7 @@ async def _process_review_general_template(
     )
     await state.clear()
     settings = await SettingsService.get_or_create_settings(account_id)
-    today_count = await SettingsService.get_today_review_count(account_id)
-    text = settings_text(_reviews_menu_text(settings, today_count))
+    text = settings_text(_reviews_menu_text(settings))
     markup = SalesKeyboards.reviews_menu(
         account_id,
         settings.review_response_enabled,
@@ -4902,18 +4842,21 @@ async def _show_review_log(
 
     await callback.message.edit_text(
         settings_text(text),
-        reply_markup=SalesKeyboards.feature_log(
-            SalesKeyboards.PREFIX_RV,
-            account_id,
-            page,
-            total_pages,
-            f"{SalesKeyboards.PREFIX_RV}:{account_id}",
-            date_filter=(
-                date_filter.strftime("%d.%m.%Y")
-                if date_filter
-                else None
+        reply_markup=without_empty_log_tools(
+            SalesKeyboards.feature_log(
+                SalesKeyboards.PREFIX_RV,
+                account_id,
+                page,
+                total_pages,
+                f"{SalesKeyboards.PREFIX_RV}:{account_id}",
+                date_filter=(
+                    date_filter.strftime("%d.%m.%Y")
+                    if date_filter
+                    else None
+                ),
+                stars_filter=stars_filter,
             ),
-            stars_filter=stars_filter,
+            empty=not logs, filtered=date_filter is not None or stars_filter is not None,
         ),
         parse_mode="HTML",
         link_preview_options=LinkPreviewOptions(is_disabled=True),
@@ -5022,17 +4965,20 @@ async def _show_reminder_log(
 
     await callback.message.edit_text(
         settings_text(text),
-        reply_markup=SalesKeyboards.feature_log(
-            SalesKeyboards.PREFIX_RM,
-            account_id,
-            page,
-            total_pages,
-            f"{SalesKeyboards.PREFIX_RM}:{account_id}",
-            date_filter=(
-                date_filter.strftime("%d.%m.%Y")
-                if date_filter
-                else None
+        reply_markup=without_empty_log_tools(
+            SalesKeyboards.feature_log(
+                SalesKeyboards.PREFIX_RM,
+                account_id,
+                page,
+                total_pages,
+                f"{SalesKeyboards.PREFIX_RM}:{account_id}",
+                date_filter=(
+                    date_filter.strftime("%d.%m.%Y")
+                    if date_filter
+                    else None
+                ),
             ),
+            empty=not logs, filtered=date_filter is not None,
         ),
         parse_mode="HTML",
         link_preview_options=LinkPreviewOptions(is_disabled=True),
@@ -5050,22 +4996,14 @@ async def _show_auto_refund_menu(callback: CallbackQuery, bot: Bot, state: FSMCo
         return
 
     settings = await SettingsService.get_or_create_settings(account_id)
-    today_count = await SettingsService.get_today_auto_refund_count(account_id)
 
-    text_msg = (
-        f"{s.af_title}\n\n"
-        f"{s.af_today_count.format(count=today_count)}"
-    )
-
-    await bot.edit_message_text(settings_text(text_msg), chat_id=callback.message.chat.id, message_id=callback.message.message_id,
+    await bot.edit_message_text(settings_text(s.af_title), chat_id=callback.message.chat.id, message_id=callback.message.message_id,
         reply_markup=SalesKeyboards.auto_refund_menu(
             account_id, settings.auto_refund_enabled,
             settings.auto_refund_stars_threshold,
-            settings.auto_refund_delay,
             settings.auto_refund_max_amount,
             settings.auto_refund_delete_review,
             settings.auto_refund_message_enabled,
-            delay_max=settings.auto_refund_delay_max,
             s=s,
         ),
         parse_mode="HTML",
@@ -5112,216 +5050,6 @@ async def _set_auto_refund_stars(callback: CallbackQuery, bot: Bot, state: FSMCo
         update={"data": f"{SalesKeyboards.PREFIX_AF}:stars:{account_id}"}
     )
     await _show_auto_refund_stars(callback, bot, state)
-
-
-async def _show_auto_refund_delay(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    user_id = callback.from_user.id
-    s = get_strings(user_id)
-    account_id = int(callback.data.split(":")[-1])
-    settings = await SettingsService.get_or_create_settings(account_id)
-    await bot.edit_message_text(
-        settings_text("⏱️ <b>Задержка</b>"),
-        chat_id=callback.message.chat.id,
-        message_id=callback.message.message_id,
-        reply_markup=SalesKeyboards.auto_refund_delay(
-            account_id,
-            settings.auto_refund_delay,
-            settings.auto_refund_delay_max,
-            s=s,
-        ),
-        parse_mode="HTML",
-    )
-    await callback.answer()
-
-
-async def _set_auto_refund_delay(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    parts = callback.data.split(":")
-    account_id = int(parts[2])
-    delay = int(parts[3])
-    await SettingsService.update_setting(account_id, "auto_refund_delay", delay)
-    await SettingsService.update_setting(account_id, "auto_refund_delay_max", None)
-    callback = callback.model_copy(
-        update={"data": f"{SalesKeyboards.PREFIX_AF}:delay:{account_id}"}
-    )
-    await _show_auto_refund_delay(callback, bot, state)
-
-
-async def _start_auto_refund_delay_custom(callback: CallbackQuery, bot: Bot, state: FSMContext):
-    user_id = callback.from_user.id
-    s = get_strings(user_id)
-    account_id = int(callback.data.split(":")[-1])
-    await state.set_state(AutoRefundSG.waiting_delay_custom)
-    await state.update_data({
-        StateData.SETTINGS_ACCOUNT_ID: account_id,
-        StateData.SETTINGS_PROMPT_MESSAGE_ID: callback.message.message_id,
-    })
-    await bot.edit_message_text(
-        settings_text(
-            "⏱️ <b>Своя задержка</b>\n\n"
-            "Введите задержку в секундах."
-        ),
-        chat_id=callback.message.chat.id,
-        message_id=callback.message.message_id,
-        reply_markup=SalesKeyboards.auto_refund_delay_input(account_id, s=s),
-        parse_mode="HTML",
-    )
-    await callback.answer()
-
-
-async def _process_auto_refund_delay_custom(message: Message, bot: Bot, state: FSMContext):
-    user_id = message.from_user.id
-    s = get_strings(user_id)
-    data = await state.get_data()
-    account_id = data.get(StateData.SETTINGS_ACCOUNT_ID)
-    prompt_msg_id = data.get(StateData.SETTINGS_PROMPT_MESSAGE_ID)
-
-    try:
-        await bot.delete_message(message.chat.id, message.message_id)
-    except Exception:
-        pass
-
-    try:
-        delay = int(message.text.strip())
-        if delay < 0 or delay > 3600:
-            raise ValueError
-    except (ValueError, TypeError):
-        if prompt_msg_id:
-            await bot.edit_message_text(
-                s.af_delay_invalid, chat_id=message.chat.id, message_id=prompt_msg_id,
-                reply_markup=SalesKeyboards.auto_refund_delay_input(account_id, s=s),
-            )
-        else:
-            await bot.send_message(user_id, s.af_delay_invalid)
-        return
-
-    await SettingsService.update_setting(account_id, "auto_refund_delay", delay)
-    await SettingsService.update_setting(account_id, "auto_refund_delay_max", None)
-    await state.clear()
-
-    if prompt_msg_id:
-        await bot.edit_message_text(
-            settings_text("⏱️ <b>Задержка</b>"),
-            chat_id=message.chat.id,
-            message_id=prompt_msg_id,
-            reply_markup=SalesKeyboards.auto_refund_delay(
-                account_id,
-                delay,
-                None,
-                s=s,
-            ),
-            parse_mode="HTML",
-        )
-    else:
-        await bot.send_message(
-            message.chat.id,
-            settings_text("⏱️ <b>Задержка</b>"),
-            reply_markup=SalesKeyboards.auto_refund_delay(
-                account_id,
-                delay,
-                None,
-                s=s,
-            ),
-            parse_mode="HTML",
-        )
-
-
-async def _start_auto_refund_delay_random(
-    callback: CallbackQuery,
-    bot: Bot,
-    state: FSMContext,
-):
-    user_id = callback.from_user.id
-    s = get_strings(user_id)
-    account_id = int(callback.data.split(":")[-1])
-    await state.set_state(AutoRefundSG.waiting_delay_random)
-    await state.update_data({
-        StateData.SETTINGS_ACCOUNT_ID: account_id,
-        StateData.SETTINGS_PROMPT_MESSAGE_ID: callback.message.message_id,
-    })
-    await bot.edit_message_text(
-        settings_text(
-            "🎲 <b>Случайная задержка</b>\n\n"
-            "Бот выполнит автовозврат через случайное время "
-            "в указанном диапазоне, в секундах.\n\n"
-            "Пример: <code>10-60</code>"
-        ),
-        chat_id=callback.message.chat.id,
-        message_id=callback.message.message_id,
-        reply_markup=SalesKeyboards.auto_refund_delay_input(account_id, s=s),
-        parse_mode="HTML",
-    )
-    await callback.answer()
-
-
-async def _process_auto_refund_delay_random(
-    message: Message,
-    bot: Bot,
-    state: FSMContext,
-):
-    user_id = message.from_user.id
-    s = get_strings(user_id)
-    data = await state.get_data()
-    account_id = data.get(StateData.SETTINGS_ACCOUNT_ID)
-    prompt_msg_id = data.get(StateData.SETTINGS_PROMPT_MESSAGE_ID)
-
-    try:
-        await bot.delete_message(message.chat.id, message.message_id)
-    except Exception:
-        pass
-
-    try:
-        parts = (message.text or "").strip().replace(" ", "").split("-")
-        min_delay, max_delay = int(parts[0]), int(parts[1])
-        if min_delay < 0 or max_delay <= min_delay or max_delay > 3600:
-            raise ValueError
-    except (ValueError, IndexError):
-        if prompt_msg_id:
-            await bot.edit_message_text(
-                settings_error("Неверный формат ввода."),
-                chat_id=message.chat.id,
-                message_id=prompt_msg_id,
-                reply_markup=SalesKeyboards.auto_refund_delay_input(
-                    account_id,
-                    s=s,
-                ),
-            )
-        else:
-            await bot.send_message(user_id, s.err_invalid_input)
-        return
-
-    await SettingsService.update_setting(
-        account_id,
-        "auto_refund_delay",
-        min_delay,
-    )
-    await SettingsService.update_setting(
-        account_id,
-        "auto_refund_delay_max",
-        max_delay,
-    )
-    await state.clear()
-
-    markup = SalesKeyboards.auto_refund_delay(
-        account_id,
-        min_delay,
-        max_delay,
-        s=s,
-    )
-    if prompt_msg_id:
-        await bot.edit_message_text(
-            settings_text("⏱️ <b>Задержка</b>"),
-            chat_id=message.chat.id,
-            message_id=prompt_msg_id,
-            reply_markup=markup,
-            parse_mode="HTML",
-        )
-    else:
-        await bot.send_message(
-            user_id,
-            settings_text("⏱️ <b>Задержка</b>"),
-            reply_markup=markup,
-            parse_mode="HTML",
-        )
 
 
 async def _show_auto_refund_max_amount(callback: CallbackQuery, bot: Bot, state: FSMContext):
@@ -5455,11 +5183,9 @@ async def _send_auto_refund_menu(chat_id: int, account_id: int, user_id: int, bo
         reply_markup=SalesKeyboards.auto_refund_menu(
             account_id, settings.auto_refund_enabled,
             settings.auto_refund_stars_threshold,
-            settings.auto_refund_delay,
             settings.auto_refund_max_amount,
             settings.auto_refund_delete_review,
             settings.auto_refund_message_enabled,
-            delay_max=settings.auto_refund_delay_max,
             s=s,
         ),
         parse_mode="HTML",
@@ -5479,11 +5205,9 @@ async def _edit_auto_refund_menu_msg(chat_id: int, prompt_msg_id: int, account_i
         reply_markup=SalesKeyboards.auto_refund_menu(
             account_id, settings.auto_refund_enabled,
             settings.auto_refund_stars_threshold,
-            settings.auto_refund_delay,
             settings.auto_refund_max_amount,
             settings.auto_refund_delete_review,
             settings.auto_refund_message_enabled,
-            delay_max=settings.auto_refund_delay_max,
             s=s,
         ),
         parse_mode="HTML",
@@ -5790,26 +5514,34 @@ async def _show_auto_refund_log(callback: CallbackQuery, bot: Bot, state: FSMCon
 
     await callback.message.edit_text(
         settings_text(text),
-        reply_markup=SalesKeyboards.auto_refund_log(
-            account_id,
-            page,
-            total_pages,
-            date_filter=(
-                date_filter.strftime("%d.%m.%Y")
-                if date_filter
-                else None
+        reply_markup=without_empty_log_tools(
+            SalesKeyboards.auto_refund_log(
+                account_id,
+                page,
+                total_pages,
+                date_filter=(
+                    date_filter.strftime("%d.%m.%Y")
+                    if date_filter
+                    else None
+                ),
+                s=s,
             ),
-            s=s,
+            empty=not logs, filtered=date_filter is not None,
         ),
         parse_mode="HTML",
         link_preview_options=LinkPreviewOptions(is_disabled=True))
     await callback.answer()
 
 
-async def _get_confirmation_orders(account_id: int, account) -> list[dict]:
-    from services.statistics_service import StatisticsService
+async def _show_orders_loading(callback: CallbackQuery) -> None:
+    if not active_orders.has_latest(int(callback.data.split(":")[-1])):
+        with contextlib.suppress(Exception):
+            await callback.message.edit_text(LOADING_TEXT, reply_markup=None)
 
-    result = await asyncio.to_thread(StatisticsService.get_active_orders, account)
+
+async def _get_confirmation_orders(account_id: int, account, *, exact: bool = False) -> list[dict]:
+    """A menu may show the last known orders; before sending they have to be exact."""
+    result = await (active_orders.load(account) if exact else active_orders.latest(account))
     if not result.get("success"):
         return []
     orders = list(result.get("orders", []))
@@ -5858,6 +5590,7 @@ async def _show_reminder_menu(callback: CallbackQuery, bot: Bot, state: FSMConte
         DEFAULT_REMINDER_TEMPLATE,
     )
 
+    await _show_orders_loading(callback)
     pending_count = len(await _get_confirmation_orders(account_id, account))
 
     text = _reminder_menu_text(settings, pending_count)
@@ -6105,7 +5838,7 @@ async def _start_reminder_delay_custom(callback: CallbackQuery, bot: Bot, state:
     })
 
     await callback.message.edit_text(
-        settings_text("⏱️ <b>Свой перерыв</b>"),
+        "⏱️ Введите перерыв в минутах",
         reply_markup=SalesKeyboards.reminder_delay_cancel(account_id, s=s),
         parse_mode="HTML",
     )
@@ -6306,6 +6039,7 @@ async def _show_reminder_manual_menu(callback: CallbackQuery, bot: Bot, state: F
         return
 
     settings = await SettingsService.get_or_create_settings(account_id)
+    await _show_orders_loading(callback)
     pending_count = len(_filter_confirmation_orders_by_age(
         await _get_confirmation_orders(account_id, account),
         settings.reminder_manual_min_age,
@@ -6336,8 +6070,9 @@ async def _confirm_send_all(callback: CallbackQuery, bot: Bot, state: FSMContext
         return
 
     settings = await SettingsService.get_or_create_settings(account_id)
+    await _show_orders_loading(callback)
     pending_count = len(_filter_confirmation_orders_by_age(
-        await _get_confirmation_orders(account_id, account),
+        await _get_confirmation_orders(account_id, account, exact=True),
         settings.reminder_manual_min_age,
     ))
 
@@ -6411,7 +6146,7 @@ async def _deliver_manual_reminders(account_id: int, account, template: str) -> 
 
     settings = await SettingsService.get_or_create_settings(account_id)
     orders = _filter_confirmation_orders_by_age(
-        await _get_confirmation_orders(account_id, account),
+        await _get_confirmation_orders(account_id, account, exact=True),
         settings.reminder_manual_min_age,
     )
     encryption = get_encryption_service()
@@ -6514,7 +6249,7 @@ async def _start_send_custom(callback: CallbackQuery, bot: Bot, state: FSMContex
     })
 
     await callback.message.edit_text(
-        settings_text("✏️ <b>Своё сообщение</b>"),
+        "✏️ Отправьте сообщение",
         reply_markup=SalesKeyboards.reminder_custom_cancel(account_id, s=s),
         parse_mode="HTML",
     )
@@ -6570,7 +6305,7 @@ async def _process_reminder_custom_message(message: Message, bot: Bot, state: FS
 
     settings = await SettingsService.get_or_create_settings(account_id)
     pending_count = len(_filter_confirmation_orders_by_age(
-        await _get_confirmation_orders(account_id, account),
+        await _get_confirmation_orders(account_id, account, exact=True),
         settings.reminder_manual_min_age,
     ))
 
@@ -6640,7 +6375,7 @@ async def _start_reminder_min_age_custom(callback: CallbackQuery, bot: Bot, stat
     })
 
     await callback.message.edit_text(
-        settings_text("⏱️ <b>Минимальный возраст заказа</b>\n\n⬇️ Укажите время в минутах:"),
+        settings_text("⏱️ Введите минимальный возраст заказа в минутах:"),
         reply_markup=SalesKeyboards.reminder_min_age_cancel(account_id, s=s),
         parse_mode="HTML",
     )

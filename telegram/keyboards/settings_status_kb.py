@@ -68,7 +68,7 @@ class StatusKeyboards:
             text=(
                 "⏸ Отключить"
                 if settings.status_schedule_enabled
-                else "▶️ Запустить"
+                else "▶️ Включить"
             ),
             callback_data=(
                 f"{StatusKeyboards.PREFIX_STATUS}:schedule_toggle:{account_id}"

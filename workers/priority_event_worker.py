@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import asyncio
 import logging
 import os
@@ -65,11 +66,13 @@ def _notify_dead_task(bot, user_id: int, account_id: int, task: ClaimedEventTask
         f"Тип: <code>{task.event_type}</code>\n"
         f"Задача: <code>{task.id}</code>\n"
         f"Попыток: <code>{task.attempts}</code>\n"
-        f"Ошибка: <code>{str(error)[:700]}</code>\n\n"
+        f"Ошибка: <code>{html.escape(str(error)[:700], quote=False)}</code>\n━━━━━━━━━━━━\n"
         "Задача сохранена и не потеряна, но автоматический повтор остановлен."
     )
     try:
-        bot.send_message(user_id, text, parse_mode="HTML")
+        from workers.notification_sender import _deliver_notification
+
+        runtime.submit(_deliver_notification(bot, user_id, text))  # called from a thread
     except Exception:
         logger.exception("[%s] Failed to notify about dead task %s", account_id, task.id)
 

@@ -43,6 +43,8 @@ _SUCCESS_NOTIFICATION_CALLBACKS = (
 )
 _DANGER_NOTIFICATION_CALLBACKS = ("ntf_refund:",)
 
+_ABOUT_ACCOUNT = frozenset({"account_down", "account_restored", "proxy_down", "proxy_restored"})
+
 _DELIVERY_QUEUE_SIZE = 500
 _delivery_queues: dict[int, asyncio.Queue] = {}
 _delivery_workers: dict[int, asyncio.Task] = {}
@@ -163,7 +165,9 @@ def _prepare_notification_text(
     event_type: str,
     account_context: dict | None,
 ) -> str:
-    if account_context and not account_context.get("show_account", False):
+    if event_type in _ABOUT_ACCOUNT:
+        pass  # the account is what the notification is about
+    elif account_context and not account_context.get("show_account", False):
         text = _remove_single_account_reference(
             text,
             str(account_context.get("account_name") or ""),
@@ -177,7 +181,7 @@ def _prepare_notification_text(
 
 
 def _prepare_notification_keyboard(keyboard, event_type: str):
-    if keyboard is None or event_type not in CORE_NOTIFICATION_EVENT_TYPES:
+    if keyboard is None or event_type not in CORE_NOTIFICATION_EVENT_TYPES | {"delivery_error"}:
         return keyboard
 
     colored_rows = []

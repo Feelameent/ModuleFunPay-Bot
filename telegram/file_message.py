@@ -17,7 +17,7 @@ def file_delete_markup() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[[
             InlineKeyboardButton(
-                text="❌ Отмена",
+                text="❌ Закрыть",
                 callback_data=FILE_DELETE_CALLBACK,
                 style="danger",
             )

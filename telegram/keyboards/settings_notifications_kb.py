@@ -212,7 +212,7 @@ class NotificationsKeyboards:
                 callback_data=f"{NotificationsKeyboards.PREFIX_NTF}:report_metric:{account_id}:{field}",
             )
 
-        builder.adjust(4)
+        builder.adjust(1)
         builder.row(
             InlineKeyboardButton(
                 text=INLINE_SEPARATOR,

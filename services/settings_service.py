@@ -834,17 +834,6 @@ class SettingsService:
             return int(query.scalar() or 0)
 
     @staticmethod
-    async def get_today_delivery_count(account_id: int) -> int:
-        from services.timezone_defaults import account_timezone, calendar_period_start_naive_utc
-        today_start = calendar_period_start_naive_utc("today", account_timezone(account_id))
-        with get_session_sync() as session:
-            result = session.query(func.count(DeliveryLog.id)).filter(
-                DeliveryLog.account_id == account_id,
-                DeliveryLog.created_at >= today_start,
-            ).scalar()
-            return result or 0
-
-    @staticmethod
     async def get_message_templates(account_id: int) -> list:
         from database.models import MessageTemplate
         async with get_session() as session:
@@ -924,44 +913,6 @@ class SettingsService:
                 delete(MessageTemplate).where(MessageTemplate.id == template_id)
             )
             return result.rowcount > 0
-
-    @staticmethod
-    async def get_today_review_count(account_id: int) -> int:
-        from services.timezone_defaults import account_timezone, calendar_period_start_naive_utc
-        today_start = calendar_period_start_naive_utc("today", account_timezone(account_id))
-        with get_session_sync() as session:
-            result = session.query(func.count(ReviewLog.id)).filter(
-                ReviewLog.account_id == account_id,
-                ReviewLog.created_at >= today_start,
-                ReviewLog.status == "success",
-            ).scalar()
-            return result or 0
-
-    @staticmethod
-    async def get_today_auto_refund_count(account_id: int) -> int:
-        from database.models import AutoRefundLog
-
-        from services.timezone_defaults import account_timezone, calendar_period_start_naive_utc
-        today_start = calendar_period_start_naive_utc("today", account_timezone(account_id))
-        with get_session_sync() as session:
-            result = session.query(func.count(AutoRefundLog.id)).filter(
-                AutoRefundLog.account_id == account_id,
-                AutoRefundLog.created_at >= today_start,
-                AutoRefundLog.refund_status == "success",
-            ).scalar()
-            return result or 0
-
-    @staticmethod
-    async def get_today_raise_count(account_id: int) -> int:
-        from services.timezone_defaults import account_timezone, calendar_period_start_naive_utc
-        today_start = calendar_period_start_naive_utc("today", account_timezone(account_id))
-        with get_session_sync() as session:
-            result = session.query(func.coalesce(func.sum(RaiseLog.lots_raised), 0)).filter(
-                RaiseLog.account_id == account_id,
-                RaiseLog.created_at >= today_start,
-                RaiseLog.lots_raised > 0,
-            ).scalar()
-            return result or 0
 
     @staticmethod
     async def get_lots_with_delivery_count(account_id: int) -> int:

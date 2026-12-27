@@ -44,8 +44,6 @@ class ReminderSG(StatesGroup):
 
 
 class AutoRefundSG(StatesGroup):
-    waiting_delay_custom = State()
-    waiting_delay_random = State()
     waiting_max_amount_custom = State()
     waiting_message_template = State()
 

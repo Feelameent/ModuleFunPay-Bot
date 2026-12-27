@@ -65,19 +65,19 @@ class SalesKeyboards:
             text=s.btn_back,
             callback_data=f"set:menu:{account_id}",
         )
-        builder.adjust(2, 2, 1, 1)
+        builder.adjust(2, 1, 1, 1, 1)
         return finalize_settings_markup(builder.as_markup())
 
     @staticmethod
     @with_instruction("auto_delivery")
     def auto_delivery_menu(account_id: int, enabled: bool, lots_count: int,
-                           today_count: int, delay: int, delay_random_min: int,
+                           delay: int, delay_random_min: int,
                            delay_random_max: int, s=None) -> InlineKeyboardMarkup:
         if s is None: s = _ru
         builder = InlineKeyboardBuilder()
 
         builder.button(
-            text="⏸ Остановить" if enabled else "▶️ Запустить",
+            text="⏸ Отключить" if enabled else "▶️ Включить",
             callback_data=f"{SalesKeyboards.PREFIX_AD}:toggle:{account_id}",
             style="danger" if enabled else "success",
         )
@@ -312,18 +312,19 @@ class SalesKeyboards:
                 ),
             )
 
+        if lots:
+            builder.row(
+                InlineKeyboardButton(
+                    text="🔍 Поиск",
+                    callback_data=(
+                        f"{SalesKeyboards.PREFIX_AD}:configured_search:{account_id}"
+                    ),
+                )
+            )
         builder.row(
             InlineKeyboardButton(
                 text="➕ Добавить товар",
                 callback_data=f"{SalesKeyboards.PREFIX_AD}:search_lot:{account_id}",
-            )
-        )
-        builder.row(
-            InlineKeyboardButton(
-                text="🔍 Поиск",
-                callback_data=(
-                    f"{SalesKeyboards.PREFIX_AD}:configured_search:{account_id}"
-                ),
             )
         )
         builder.row(
@@ -347,7 +348,7 @@ class SalesKeyboards:
         if s is None: s = _ru
         builder = InlineKeyboardBuilder()
 
-        toggle_text = "⏸ Остановить" if enabled else "▶️ Запустить"
+        toggle_text = "⏸ Отключить" if enabled else "▶️ Включить"
         builder.button(
             text=toggle_text,
             callback_data=f"{SalesKeyboards.PREFIX_AD}:lot_toggle:{account_id}:{lot_id}",
@@ -814,7 +815,7 @@ class SalesKeyboards:
         builder = InlineKeyboardBuilder()
 
         builder.button(
-            text="⏸ Остановить" if enabled else "▶️ Запустить",
+            text="⏸ Отключить" if enabled else "▶️ Включить",
             callback_data=f"{SalesKeyboards.PREFIX_RV}:toggle:{account_id}",
             style="danger" if enabled else "success",
         )
@@ -1226,7 +1227,7 @@ class SalesKeyboards:
         builder.row(
             InlineKeyboardButton(
                 text="🔄 Обновить",
-                callback_data=f"{SalesKeyboards.PREFIX_SALES}:orders:{account_id}:1",
+                callback_data=f"{SalesKeyboards.PREFIX_SALES}:orders:{account_id}:refresh",
             )
         )
         builder.row(
@@ -1235,7 +1236,10 @@ class SalesKeyboards:
                 callback_data=f"{SalesKeyboards.PREFIX_SALES}:{account_id}",
             )
         )
-        return finalize_settings_markup(builder.as_markup())
+        return _gray_callback(
+            finalize_settings_markup(builder.as_markup()),
+            f"{SalesKeyboards.PREFIX_SALES}:orders:{account_id}:refresh",
+        )
 
     @staticmethod
     def empty_list_back(account_id: int, s=None) -> InlineKeyboardMarkup:
@@ -1338,7 +1342,7 @@ class SalesKeyboards:
         builder = InlineKeyboardBuilder()
 
         builder.button(
-            text="⏸ Остановить" if enabled else "▶️ Запустить",
+            text="⏸ Отключить" if enabled else "▶️ Включить",
             callback_data=f"{SalesKeyboards.PREFIX_RM}:toggle:{account_id}",
             style="danger" if enabled else "success",
         )
@@ -1631,12 +1635,6 @@ class SalesKeyboards:
         return s.af_stars_word_5
 
     @staticmethod
-    def _af_format_delay(delay: int, s) -> str:
-        if delay == 0:
-            return "Нет"
-        return f"{delay} сек"
-
-    @staticmethod
     def _af_format_amount(amount: float, s) -> str:
         if amount <= 0:
             return s.af_max_amount_no_limit
@@ -1647,15 +1645,14 @@ class SalesKeyboards:
     @staticmethod
     @with_instruction("auto_refund")
     def auto_refund_menu(account_id: int, enabled: bool, stars_threshold: int,
-                         delay: int, max_amount: float, delete_review: bool,
+                         max_amount: float, delete_review: bool,
                          message_enabled: bool,
-                         delay_max: int | None = None,
                          s=None) -> InlineKeyboardMarkup:
         if s is None: s = _ru
         builder = InlineKeyboardBuilder()
 
         builder.button(
-            text="⏸ Остановить" if enabled else "▶️ Запустить",
+            text="⏸ Отключить" if enabled else "▶️ Включить",
             callback_data=f"{SalesKeyboards.PREFIX_AF}:toggle:{account_id}",
             style="danger" if enabled else "success",
         )
@@ -1663,18 +1660,6 @@ class SalesKeyboards:
         builder.button(
             text=f"⭐ Порог: ≤ {stars_threshold}",
             callback_data=f"{SalesKeyboards.PREFIX_AF}:stars:{account_id}",
-        )
-
-        if delay_max and delay_max > delay:
-            delay_text = (
-                f"{SalesKeyboards._af_format_delay(delay, s)}–"
-                f"{SalesKeyboards._af_format_delay(delay_max, s)}"
-            )
-        else:
-            delay_text = SalesKeyboards._af_format_delay(delay, s)
-        builder.button(
-            text=s.af_delay_btn.format(delay=delay_text),
-            callback_data=f"{SalesKeyboards.PREFIX_AF}:delay:{account_id}",
         )
 
         amount_text = SalesKeyboards._af_format_amount(max_amount, s)
@@ -1703,7 +1688,7 @@ class SalesKeyboards:
             text=s.btn_back,
             callback_data=f"{SalesKeyboards.PREFIX_SALES}:{account_id}",
         )
-        builder.adjust(1, 2, 1, 2, 1, 1)
+        builder.adjust(1, 1, 1, 2, 1, 1)
         return finalize_settings_markup(builder.as_markup())
 
     @staticmethod
@@ -1727,88 +1712,6 @@ class SalesKeyboards:
             callback_data=f"{SalesKeyboards.PREFIX_AF}:{account_id}",
         )
         builder.adjust(1)
-        return finalize_settings_markup(builder.as_markup())
-
-    @staticmethod
-    def auto_refund_delay(
-        account_id: int,
-        current_delay: int = 0,
-        current_delay_max: int | None = None,
-        s=None,
-    ) -> InlineKeyboardMarkup:
-        if s is None: s = _ru
-        builder = InlineKeyboardBuilder()
-        presets = [
-            (0, "Нет"),
-            (10, "10 сек"),
-            (30, "30 сек"),
-            (60, "1 мин"),
-            (180, "3 мин"),
-            (300, "5 мин"),
-        ]
-        preset_values = {value for value, _ in presets}
-        is_random = bool(
-            current_delay_max and current_delay_max > current_delay
-        )
-        for index in range(0, len(presets), 3):
-            builder.row(*[
-                InlineKeyboardButton(
-                    text=label,
-                    callback_data=(
-                        f"{SalesKeyboards.PREFIX_AF}:delay_set:"
-                        f"{account_id}:{value}"
-                    ),
-                    style=(
-                        "success"
-                        if not is_random and current_delay == value
-                        else None
-                    ),
-                )
-                for value, label in presets[index:index + 3]
-            ])
-        random_text = (
-            "🎲 Случайно: "
-            f"{SalesKeyboards._format_delay(current_delay)}–"
-            f"{SalesKeyboards._format_delay(current_delay_max)}"
-            if is_random
-            else "🎲 Случайно"
-        )
-        is_custom = not is_random and current_delay not in preset_values
-        custom_text = (
-            f"✏️ Указать своё: {SalesKeyboards._format_delay(current_delay)}"
-            if is_custom
-            else "✏️ Указать своё"
-        )
-        builder.row(
-            InlineKeyboardButton(
-                text=random_text,
-                callback_data=(
-                    f"{SalesKeyboards.PREFIX_AF}:delay_random:{account_id}"
-                ),
-                style="success" if is_random else None,
-            ),
-            InlineKeyboardButton(
-                text=custom_text,
-                callback_data=(
-                    f"{SalesKeyboards.PREFIX_AF}:delay_custom:{account_id}"
-                ),
-                style="success" if is_custom else None,
-            ),
-        )
-        builder.row(InlineKeyboardButton(
-            text=s.btn_back,
-            callback_data=f"{SalesKeyboards.PREFIX_AF}:{account_id}",
-        ))
-        return finalize_settings_markup(builder.as_markup())
-
-    @staticmethod
-    def auto_refund_delay_input(account_id: int, s=None) -> InlineKeyboardMarkup:
-        if s is None: s = _ru
-        builder = InlineKeyboardBuilder()
-        builder.button(
-            text=s.btn_cancel,
-            callback_data=f"{SalesKeyboards.PREFIX_AF}:delay:{account_id}",
-        )
         return finalize_settings_markup(builder.as_markup())
 
     @staticmethod

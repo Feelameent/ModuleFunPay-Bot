@@ -835,7 +835,7 @@ async def handle_templates(callback: CallbackQuery, bot: Bot, **kwargs):
                     ),
                 ))
 
-            builder.row(InlineKeyboardButton(text="❌ Отмена", callback_data="ntf_cancel_templates"))
+            builder.row(InlineKeyboardButton(text="❌ Закрыть", callback_data="ntf_cancel_templates"))
 
             await bot.send_message(callback.message.chat.id, text, reply_markup=builder.as_markup(), parse_mode="HTML")
             await callback.answer()
@@ -1090,7 +1090,7 @@ async def handle_templates_chat(callback: CallbackQuery, bot: Bot, **kwargs):
                     callback_data=f"ntf_send_tmpl_chat:{account_id}:{chat_id}:{tmpl.id}"
                 ))
 
-            builder.row(InlineKeyboardButton(text="❌ Отмена", callback_data="ntf_cancel_templates"))
+            builder.row(InlineKeyboardButton(text="❌ Закрыть", callback_data="ntf_cancel_templates"))
 
             await bot.send_message(callback.message.chat.id, text, reply_markup=builder.as_markup(), parse_mode="HTML")
             await callback.answer()

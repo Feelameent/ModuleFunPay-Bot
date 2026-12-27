@@ -73,7 +73,6 @@ _RANGE_FIELD_PAIRS = (
     ("offline_cooldown_hours", "offline_cooldown_hours_max"),
     ("review_chat_message_delay", "review_chat_message_delay_max"),
     ("confirmation_chat_message_delay", "confirmation_chat_message_delay_max"),
-    ("auto_refund_delay", "auto_refund_delay_max"),
     ("vacation_reply_cooldown", "vacation_reply_cooldown_max"),
 )
 _UNIQUE_COLLECTION_IDENTITIES = {
@@ -253,8 +252,6 @@ SETTING_DESCRIPTORS: dict[str, SettingDescriptor] = {
     "notify_reminder_sent": SettingDescriptor("Напоминания", "Уведомление об отправке"),
     "auto_refund_enabled": SettingDescriptor("Автовозврат", "Состояние"),
     "auto_refund_stars_threshold": SettingDescriptor("Автовозврат", "Количество звёзд"),
-    "auto_refund_delay": SettingDescriptor("Автовозврат", "Задержка"),
-    "auto_refund_delay_max": SettingDescriptor("Автовозврат", "Максимальная задержка"),
     "auto_refund_max_amount": SettingDescriptor("Автовозврат", "Максимальная сумма"),
     "auto_refund_delete_review": SettingDescriptor("Автовозврат", "Удалять отзыв"),
     "auto_refund_message_enabled": SettingDescriptor("Автовозврат", "Сообщение покупателю"),
@@ -348,12 +345,6 @@ COMPOSITE_SETTINGS: tuple[CompositeDescriptor, ...] = (
         "Сообщение после подтверждения",
         "Задержка",
         ("confirmation_chat_message_delay", "confirmation_chat_message_delay_max"),
-        "seconds_range",
-    ),
-    CompositeDescriptor(
-        "Автовозврат",
-        "Задержка",
-        ("auto_refund_delay", "auto_refund_delay_max"),
         "seconds_range",
     ),
     CompositeDescriptor(

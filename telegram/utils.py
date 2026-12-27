@@ -5,7 +5,7 @@ from telegram.keyboards.ui import section_separator
 
 _thread_local = threading.local()
 
-LOADING_EMOJI = "⏳"
+LOADING_TEXT = "⏳ Загружаю…"
 
 
 def account_unavailable_text() -> str:

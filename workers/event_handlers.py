@@ -39,6 +39,9 @@ from services.status_service import (
 from services.timezone_defaults import timezone_for_offset, timezone_for_settings
 from workers.notification_sender import send_notification
 from workers.notification_formatter import (
+    format_command_used_notification,
+    format_delivery_unknown_notification,
+    format_not_enough_items_notification,
     format_new_order_notification,
     format_new_message_notification,
     format_order_confirmed_notification,
@@ -893,30 +896,15 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
             date_str = now.strftime('%d.%m.%Y')
             time_str = now.strftime('%H:%M')
 
-            text_detailed = (
-                f"⚠️ <b>Недостаточно товаров для автовыдачи</b>\n\n"
-                f"📦 Аккаунт: <code>{fp_account.username}</code>\n"
-                f"🛒 Лот: <code>{html.escape(lot_description)}</code>\n"
-                f"👤 Покупатель: <code>{_escape_html(event.buyer)}</code>\n"
-                f"📋 Заказ: <code>#{event.order_id}</code>\n\n"
-                f"Требуется: <b>{deliver_count} шт.</b>\n"
-                f"Доступно: <b>{len(products)} шт.</b>\n\n"
-                f"📅 {date_str} в {time_str}\n\n"
-                f"Пополните товары или выдайте вручную."
+            shortage = dict(
+                order_id=event.order_id, lot_name=lot_description, lot_id=matched_lot_config.lot_id,
+                buyer=event.buyer, price=event.price, needed=deliver_count, available=len(products),
+                date_str=date_str, time_str=time_str, chat_id=chat_id, user_id=user_id,
             )
-
-            text_brief = (
-                f"⚠️ Недостаточно товаров\n"
-                f"Заказ #{event.order_id}\n"
-                f"Нужно: {deliver_count}, есть: {len(products)}"
-            )
-
+            text_detailed, kb_detailed = format_not_enough_items_notification(**shortage)
+            text_brief, kb_brief = format_not_enough_items_notification(**shortage, is_brief=True)
             send_notification(
-                bot, user_id, account_id, "low_stock",
-                text_detailed,
-                text_brief,
-                None,
-                None,
+                bot, user_id, account_id, "low_stock", text_detailed, text_brief, kb_detailed, kb_brief,
             )
             return
 
@@ -1029,14 +1017,11 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
             )
             session.add(delivery_log)
             session.commit()
+            unknown = dict(order_id=event.order_id, buyer=event.buyer, chat_id=chat_id, user_id=user_id)
+            text_detailed, kb_detailed = format_delivery_unknown_notification(**unknown)
+            text_brief, kb_brief = format_delivery_unknown_notification(**unknown, is_brief=True)
             send_notification(
-                bot, user_id, account_id, "delivery_error",
-                f"⚠️ <b>Результат автовыдачи не подтверждён</b>\n\n"
-                f"Заказ: <code>#{event.order_id}</code>\n"
-                f"Покупатель: {_escape_html(event.buyer)}\n"
-                f"Товар сохранён в резерве, чтобы исключить повторную выдачу.\n\n"
-                f"Проверьте чат заказа перед ручными действиями.",
-                f"⚠️ Проверьте автовыдачу #{event.order_id}",
+                bot, user_id, account_id, "delivery_error", text_detailed, text_brief, kb_detailed, kb_brief,
             )
             return
 
@@ -1737,15 +1722,11 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
                                 tz_offset=getattr(settings, "timezone_offset", 3.0),
                             )
                         else:
-                            notify_msg = (
-                                f"📝 <b>Команда использована</b>\n\n"
-                                f"Команда: <code>{html.escape(cmd_text)}</code>\n"
-                                f"Покупатель: {event.chat_name}"
-                            )
+                            notify_msg, _ = format_command_used_notification(cmd_text, event.chat_name)
                         send_notification(
                             bot, user_id, account_id, "command_used",
                             notify_msg,
-                            f"📝 {cmd_text} от {event.chat_name}",
+                            format_command_used_notification(cmd_text, event.chat_name, is_brief=True)[0],
                         )
 
                     return
@@ -2684,8 +2665,6 @@ def _is_auto_refund(session, account_id: int, order_id: str) -> bool:
 
 def _handle_auto_refund(bot, account_id, user_id, fp_account, settings, event, stars, order_details, chat_id, session):
     from database.models import PendingAutoRefund, AutoRefundLog
-    from workers.notification_formatter import format_auto_refund_notification
-    from workers.notification_sender import send_notification
 
     if stars > settings.auto_refund_stars_threshold:
         logger.debug(f"[{account_id}] Auto-refund skip: {stars}★ > threshold {settings.auto_refund_stars_threshold}★")
@@ -2727,165 +2706,28 @@ def _handle_auto_refund(bot, account_id, user_id, fp_account, settings, event, s
         or order_details.get("offer_id")
     )
 
-    delay_seconds = _calculate_delay(
-        settings.auto_refund_delay,
-        settings.auto_refund_delay_max,
-    )
-
-    # Сначала запись в очередь, потом запрос к FunPay: результат не потеряется.
-    if delay_seconds >= 0:
-        from datetime import datetime, timezone, timedelta
-        scheduled_at = datetime.now(timezone.utc) + timedelta(
-            seconds=delay_seconds
-        )
-
-        pending = PendingAutoRefund(
-            account_id=account_id,
-            user_id=user_id,
-            order_id=event.order_id,
-            buyer=event.buyer,
-            stars=stars,
-            amount=price,
-            lot_id=str(lot_id) if lot_id else None,
-            lot_name=lot_name,
-            chat_id=str(chat_id) if chat_id else None,
-            scheduled_at=scheduled_at,
-            status="pending",
-        )
-        try:
-            with session.begin_nested():
-                session.add(pending)
-                session.flush()
-        except IntegrityError:
-            logger.info(
-                f"[{account_id}] Auto-refund skip: concurrent queue entry "
-                f"already exists for #{event.order_id}"
-            )
-            return
-        logger.info(
-            f"[{account_id}] Auto-refund queued: #{event.order_id} "
-            f"({stars}★, {price}₽) in {delay_seconds}s"
-        )
-
-        if bot and settings.notify_auto_refund:
-            try:
-                from telegram.locales import get_strings as _get_loc_strings
-                s = _get_loc_strings(user_id)
-                notice_text = (
-                    s.af_pending_notice.format(delay=f"{delay_seconds} сек")
-                    if delay_seconds
-                    else s.af_pending_now
-                )
-                stars_display = "⭐" * stars
-                text = (
-                    f"🔄 {notice_text}\n\n"
-                    f"📦 <code>#{event.order_id}</code> • {_escape_html(event.buyer)} • {stars_display} • {price} ₽"
-                )
-                from aiogram.utils.keyboard import InlineKeyboardBuilder
-                _kb_builder = InlineKeyboardBuilder()
-                _kb_builder.button(text=s.notif_btn_order, url=f"https://funpay.com/orders/{event.order_id}/")
-                kb = _kb_builder.as_markup()
-                send_notification(
-                    bot,
-                    user_id,
-                    account_id,
-                    "auto_refund",
-                    text,
-                    text,
-                    kb,
-                    kb,
-                )
-            except Exception as e:
-                logger.error(f"[{account_id}] Auto-refund pending notification error: {e}")
-
-        return
-
-    refund_ok = False
-    review_deleted = False
-    message_sent = False
-    operation_errors: list[str] = []
-
-    try:
-        fp_account.refund(event.order_id)
-        refund_ok = True
-        logger.info(f"[{account_id}] Auto-refund immediate: #{event.order_id} ({stars}★, {price}₽)")
-    except Exception as e:
-        logger.error(f"[{account_id}] Auto-refund failed #{event.order_id}: {e}")
-        operation_errors.append("Результат возврата требует ручной проверки.")
-
-    if refund_ok and settings.auto_refund_delete_review:
-        try:
-            fp_account.delete_review(event.order_id)
-            review_deleted = True
-            logger.info(f"[{account_id}] Review deleted: #{event.order_id}")
-        except Exception as e:
-            logger.warning(f"[{account_id}] Review delete failed #{event.order_id}: {e}")
-            operation_errors.append("Не удалось удалить отзыв.")
-
-    if refund_ok and settings.auto_refund_message_enabled and (settings.auto_refund_message_template or getattr(settings, "auto_refund_message_image_id", None)) and chat_id:
-        try:
-            if settings.auto_refund_message_template:
-                msg_text = _apply_template_vars(settings.auto_refund_message_template, {
-                    "username": event.buyer,
-                    "order_id": event.order_id,
-                    "order_title": lot_name,
-                    "amount": str(price),
-                    "stars": str(stars),
-                }, fp_account, tz_offset=getattr(settings, "timezone_offset", 3.0))
-                _send_template_message(fp_account, chat_id, msg_text)
-            if getattr(settings, "auto_refund_message_image_id", None):
-                fp_account.send_image(chat_id, settings.auto_refund_message_image_id)
-            message_sent = True
-        except Exception as e:
-            logger.warning(f"[{account_id}] Auto-refund message failed #{event.order_id}: {e}")
-            operation_errors.append("Не удалось отправить сообщение покупателю.")
-
-    log = AutoRefundLog(
+    # The refund worker takes the entry within seconds: a result written down first is never lost.
+    pending = PendingAutoRefund(
         account_id=account_id,
+        user_id=user_id,
         order_id=event.order_id,
         buyer=event.buyer,
         stars=stars,
         amount=price,
         lot_id=str(lot_id) if lot_id else None,
         lot_name=lot_name,
-        refund_status="success" if refund_ok else "error",
-        review_deleted=review_deleted,
-        message_sent=message_sent,
-        error_message="; ".join(operation_errors) or None,
+        chat_id=str(chat_id) if chat_id else None,
+        scheduled_at=datetime.now(timezone.utc),
+        status="pending",
     )
-    session.add(log)
-
-    if bot and settings.notify_auto_refund:
-        try:
-            text_d, kb_d = format_auto_refund_notification(
-                account_name=fp_account.username,
-                order_id=event.order_id,
-                lot_name=lot_name,
-                buyer=event.buyer,
-                stars=stars,
-                amount=price,
-                refund_ok=refund_ok,
-                review_deleted=review_deleted,
-                message_sent=message_sent,
-                is_brief=False,
-                user_id=user_id,
-            )
-            text_b, kb_b = format_auto_refund_notification(
-                account_name=fp_account.username,
-                order_id=event.order_id,
-                lot_name=lot_name,
-                buyer=event.buyer,
-                stars=stars,
-                amount=price,
-                refund_ok=refund_ok,
-                review_deleted=review_deleted,
-                message_sent=message_sent,
-                is_brief=True,
-                user_id=user_id,
-            )
-            send_notification(
-                bot, user_id, account_id,
-                "auto_refund", text_d, text_b, kb_d, kb_b,
-            )
-        except Exception as e:
-            logger.error(f"[{account_id}] Auto-refund notification error: {e}")
+    try:
+        with session.begin_nested():
+            session.add(pending)
+            session.flush()
+    except IntegrityError:
+        logger.info(
+            f"[{account_id}] Auto-refund skip: concurrent queue entry "
+            f"already exists for #{event.order_id}"
+        )
+        return
+    logger.info(f"[{account_id}] Auto-refund queued: #{event.order_id} ({stars}★, {price}₽)")

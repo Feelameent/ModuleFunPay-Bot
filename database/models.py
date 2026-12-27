@@ -304,6 +304,7 @@ class AccountSettings(Base):
 
     auto_refund_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     auto_refund_stars_threshold: Mapped[int] = mapped_column(Integer, default=2)
+    # not used: a refund is made at once
     auto_refund_delay: Mapped[int] = mapped_column(Integer, default=0)
     auto_refund_delay_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     auto_refund_max_amount: Mapped[float] = mapped_column(Float, default=0.0)

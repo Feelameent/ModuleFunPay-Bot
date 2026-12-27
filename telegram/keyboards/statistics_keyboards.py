@@ -142,8 +142,7 @@ class StatisticsKeyboards:
 
         builder.row(styled_button(
             text="🔄 Обновить",
-            callback_data=f"{StatisticsKeyboards.ACTIVE_ORDERS}:{account_id}",
-            style="primary",
+            callback_data=f"{StatisticsKeyboards.ACTIVE_ORDERS}:{account_id}:refresh",
         ))
         builder.row(styled_button(
             text="‹ Назад",

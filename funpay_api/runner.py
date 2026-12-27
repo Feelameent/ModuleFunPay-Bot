@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 from lxml import html as lxml_html
 from funpay_api.account import RUNNER_MAX_CHAT_NODES, strip_invisible_suffix
 from funpay_api.exceptions import AuthenticationError
+from funpay_api import profiles
 from funpay_api.staff import kind_from_html, known_kind as known_staff_kind
 
 if TYPE_CHECKING:
@@ -271,6 +272,9 @@ class Runner:
                                     image_name = img_el.get("alt")
 
                             staff_kind = kind_from_html(msg_parser, author_id)
+                            name_link = msg_parser.select_one("div.media-user-name a")
+                            if name_link:
+                                profiles.remember(name_link.text, author_id)
 
                             text_el = msg_parser.find("div", {"class": "chat-msg-text"})
                             text = text_el.text.strip() if text_el else ""
@@ -315,6 +319,8 @@ class Runner:
                                 ))
                             continue
 
+                        if not (staff_kind or known_staff_kind(author_id)) and profiles.known_id(chat_name) is None:
+                            profiles.remember(chat_name, author_id)
                         events.append(NewMessageEvent(
                             chat_id=chat_id,
                             chat_name=chat_name,

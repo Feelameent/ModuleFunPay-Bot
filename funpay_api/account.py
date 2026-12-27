@@ -22,7 +22,7 @@ from requests.adapters import HTTPAdapter
 from requests_toolbelt import MultipartEncoder
 from urllib3.util import Timeout
 from urllib3.util.retry import Retry
-from funpay_api import request_scheduler
+from funpay_api import profiles, request_scheduler
 
 from funpay_api.exceptions import (
     AuthenticationError,
@@ -871,6 +871,7 @@ class Account:
                 status = "closed"
 
             href = item.get("href", "")
+            profiles.remember(buyer, buyer_id)
 
             return {
                 "order_id": order_id,
@@ -1026,6 +1027,7 @@ class Account:
                     span = buyer_el.find("span")
                     result["buyer"] = span.text.strip() if span else buyer_el.text.strip()
 
+        profiles.remember(result.get("buyer"), result["buyer_id"])
         if result["buyer_id"] and self.id:
             id1, id2 = sorted([result["buyer_id"], self.id])
             result["chat_id"] = f"users-{id1}-{id2}"
@@ -1560,6 +1562,7 @@ class Account:
                             and normalized_author_id > 0
                             and author_name
                         ):
+                            profiles.remember(author_name, normalized_author_id)
                             known_author_names.setdefault(
                                 normalized_author_id, author_name
                             )
@@ -2493,9 +2496,10 @@ class Account:
         amount_ext = json_response.get("amount_ext")
         if amount_ext is not None:
             received = float(amount_ext)
+        elif method == "usdt":
+            received = None  # only FunPay knows its rate
         else:
-            commission_rate = 0.06 if method == "usdt" else 0.03
-            received = round(amount * (1 - commission_rate), 2)
+            received = round(amount * 0.97, 2)
 
         return {
             "success": True,

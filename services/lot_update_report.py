@@ -14,19 +14,22 @@ def add_error(errors: list[dict] | None, name: str, lot_id, reason) -> None:
     errors.append({"name": str(name or "Без названия"), "lot_id": lot_id, "reason": text[:400]})
 
 
-def build_file(total: int, errors: list[dict]) -> bytes:
+def build_file(total: int, errors: list[dict], lang: str = "ru") -> bytes:
+    from telegram.locales.translator import translate
+
     lines = [
         "ОШИБКИ ОБНОВЛЕНИЯ ЛОТОВ",
         f"Сформирован: {datetime.now().astimezone():%d.%m.%Y %H:%M}",
         f"Не обновлено: {len(errors)} из {total}",
         "=" * 50,
     ]
+    lines = [translate(line, lang) for line in lines]
     for number, item in enumerate(errors, start=1):
         lines.extend([
             "",
             f"{number}. {item['name']}",
-            f"   Лот: {LOT_URL.format(item['lot_id'])}",
-            f"   Причина: {item['reason']}",
+            translate(f"   Лот: {LOT_URL.format(item['lot_id'])}", lang),
+            translate(f"   Причина: {item['reason']}", lang),
         ])
     return ("\ufeff" + "\n".join(lines) + "\n").encode("utf-8")
 
@@ -47,9 +50,12 @@ async def send(message, total: int, errors: list[dict]) -> None:
     from aiogram.types import BufferedInputFile
 
     from telegram.file_message import file_delete_markup
+    from telegram.locales import get_lang
+    from telegram.locales.translator import current_user_id
 
+    user_id = current_user_id()
     name = f"lot_update_errors_{datetime.now():%Y-%m-%d_%H-%M-%S}.txt"
     await message.answer_document(
-        BufferedInputFile(build_file(total, errors), filename=name),
+        BufferedInputFile(build_file(total, errors, get_lang(user_id) if user_id else "ru"), filename=name),
         caption=caption(total, errors), parse_mode="HTML", reply_markup=file_delete_markup(),
     )

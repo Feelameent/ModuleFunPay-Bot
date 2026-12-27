@@ -25,6 +25,7 @@ from services.timezone_defaults import (
     to_account_time,
 )
 from telegram.keyboards.settings_lots_kb import LotsKeyboards
+from telegram.keyboards.ui import without_empty_log_tools
 from telegram.handlers.settings.ui import (
     settings_screen,
     settings_error,
@@ -1088,7 +1089,6 @@ async def _show_raise(callback: CallbackQuery, bot: Bot):
         return
 
     settings = await SettingsService.get_or_create_settings(account_id)
-    today = await SettingsService.get_today_raise_count(account_id)
 
     next_raise = "рассчитывается" if settings.auto_raise_enabled else "—"
     try:
@@ -1138,7 +1138,6 @@ async def _show_raise(callback: CallbackQuery, bot: Bot):
 
     text = (
         f"{s.lots_raise_title}\n\n"
-        f"📤 Поднято сегодня: <code>{today}</code>\n"
         f"⏱️ Следующее через: <code>{next_raise}</code>"
     )
 
@@ -1169,8 +1168,7 @@ async def _show_raise_lot_search(callback: CallbackQuery, bot: Bot, state: FSMCo
     await callback.message.edit_text(
         settings_text("📋 Настройка автоподнятия лотов\n\n"
         "Отправьте полное <code>название</code> лота\n"
-        "или <code>ID</code> лота для настройки\nавтоподнятия.\n\n"
-        "⬇️ Отправьте название или ID:"),
+        "или <code>ID</code> лота для настройки\nавтоподнятия."),
         reply_markup=LotsKeyboards.raise_lot_search(account_id, s=s),
     )
     await callback.answer()
@@ -1261,12 +1259,9 @@ async def _show_raise_lot_detail(callback: CallbackQuery, bot: Bot):
     lot_name = config.lot_name if config else f"Лот #{lot_id}"
     status = s.btn_enabled_full if enabled else s.btn_disabled_full
 
-    today_count = await SettingsService.get_today_raise_count(account_id)
-
     text = (
         f"🚀 Автоподнятие — {lot_name}\n\n"
-        f"📊 Статус: <code>{status}</code>\n"
-        f"📤 Поднято: <code>{today_count} за сегодня</code>"
+        f"📊 Статус: <code>{status}</code>"
     )
 
     await callback.message.edit_text(
@@ -1370,16 +1365,19 @@ async def _show_raise_log(
 
     await callback.message.edit_text(
         settings_text(text),
-        reply_markup=LotsKeyboards.raise_log(
-            account_id,
-            page,
-            total_pages,
-            date_filter=(
-                date_filter.strftime("%d.%m.%Y")
-                if date_filter
-                else None
+        reply_markup=without_empty_log_tools(
+            LotsKeyboards.raise_log(
+                account_id,
+                page,
+                total_pages,
+                date_filter=(
+                    date_filter.strftime("%d.%m.%Y")
+                    if date_filter
+                    else None
+                ),
+                s=s,
             ),
-            s=s,
+            empty=not logs, filtered=date_filter is not None,
         ),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
@@ -2186,7 +2184,7 @@ async def _start_page_input(callback: CallbackQuery, bot: Bot, state: FSMContext
     await callback.message.edit_text(
         settings_text(f"📄 Переход к странице\n\n"
         f"Всего страниц: <code>{total_pages}</code>\n\n"
-        f"Введите номер страницы.\n\n⬇️ Отправьте число:"),
+        f"Введите номер страницы."),
         reply_markup=LotsKeyboards.page_input_cancel(account_id, s=s),
     )
     await callback.answer()

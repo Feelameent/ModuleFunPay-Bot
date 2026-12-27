@@ -54,6 +54,9 @@ def create_bot() -> Bot:
     from telegram import page_jump
 
     page_jump.install(bot)
+    from telegram import screen_rules
+
+    screen_rules.install(bot)
     from telegram.locales import translator
 
     translator.install(bot)
@@ -66,6 +69,9 @@ def create_bot() -> Bot:
     from telegram import repeat_error
 
     repeat_error.install(bot)
+    from telegram import rich_buttons
+
+    rich_buttons.install(bot)  # the last one: it sees the finished text and buttons
     return bot
 
 

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import threading
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy import select
 
@@ -18,7 +19,7 @@ from funpay_api.account_async import AsyncAccount
 
 logger = logging.getLogger("workers.auto_refund")
 
-POLL_INTERVAL_SECONDS = 30
+POLL_INTERVAL_SECONDS = 3  # a refund must not wait
 MAX_RETRY_ATTEMPTS = 5
 
 
@@ -100,6 +101,8 @@ async def _process_pending_refunds(worker_manager) -> None:
                             "Результат операции требует ручной проверки."
                         ),
                     ))
+                if item.status in ("failed", "unknown"):
+                    await _notify_failure(worker_manager, item, session)
 
         await session.commit()
 
@@ -284,40 +287,35 @@ async def _execute_auto_refund(worker_manager, item: PendingAutoRefund, session)
         error_message="; ".join(operation_errors) or None,
     ))
 
-    if worker_manager.bot and settings.notify_auto_refund:
-        try:
-            from workers.notification_formatter import format_auto_refund_notification
-            from workers.notification_sender import send_notification
+    await _notify(worker_manager, item, settings, account.username, refund_ok=True)
 
-            text_d, kb_d = format_auto_refund_notification(
-                account_name=account.username,
-                order_id=item.order_id,
-                lot_name=item.lot_name,
-                buyer=item.buyer,
-                stars=item.stars,
-                amount=item.amount,
-                refund_ok=refund_ok,
-                review_deleted=review_deleted,
-                message_sent=message_sent,
-                is_brief=False,
-                user_id=item.user_id,
-            )
-            text_b, kb_b = format_auto_refund_notification(
-                account_name=account.username,
-                order_id=item.order_id,
-                lot_name=item.lot_name,
-                buyer=item.buyer,
-                stars=item.stars,
-                amount=item.amount,
-                refund_ok=refund_ok,
-                review_deleted=review_deleted,
-                message_sent=message_sent,
-                is_brief=True,
-                user_id=item.user_id,
-            )
-            await send_notification(
-                worker_manager.bot, item.user_id, item.account_id,
-                "auto_refund", text_d, text_b, kb_d, kb_b,
-            )
-        except Exception as e:
-            logger.error(f"[{item.account_id}] Auto-refund notification error: {e}")
+
+async def _notify(worker_manager, item: PendingAutoRefund, settings, username: str, *, refund_ok: bool) -> None:
+    if not worker_manager.bot or not settings or not settings.notify_auto_refund:
+        return
+    try:
+        from workers.notification_formatter import format_auto_refund_notification
+        from workers.notification_sender import send_notification
+
+        given: dict[str, Any] = dict(
+            account_name=username, order_id=item.order_id, lot_name=item.lot_name or "", lot_id=item.lot_id,
+            buyer=item.buyer, stars=item.stars, amount=item.amount, chat_id=item.chat_id,
+            refund_ok=refund_ok, user_id=item.user_id,
+        )
+        text_d, kb_d = format_auto_refund_notification(**given)
+        text_b, kb_b = format_auto_refund_notification(**given, is_brief=True)
+        await send_notification(
+            worker_manager.bot, item.user_id, item.account_id, "auto_refund", text_d, text_b, kb_d, kb_b,
+        )
+    except Exception as e:
+        logger.error(f"[{item.account_id}] Auto-refund notification error: {e}")
+
+
+async def _notify_failure(worker_manager, item: PendingAutoRefund, session) -> None:
+    username = (await session.execute(
+        select(FunPayAccount.username).where(FunPayAccount.id == item.account_id)
+    )).scalar_one_or_none()
+    settings = (await session.execute(
+        select(AccountSettings).where(AccountSettings.account_id == item.account_id)
+    )).scalar_one_or_none()
+    await _notify(worker_manager, item, settings, username or "", refund_ok=False)

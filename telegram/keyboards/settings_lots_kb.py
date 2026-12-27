@@ -248,19 +248,20 @@ class LotsKeyboards:
         search_callback = (
             f"{LotsKeyboards.PREFIX_LOTS}:search:{account_id}:{page}"
         )
-        builder.row(
-            InlineKeyboardButton(
-                text="🔍 Поиск",
-                callback_data=search_callback,
-                style=None,
+        if lots:
+            builder.row(
+                InlineKeyboardButton(
+                    text="🔍 Поиск",
+                    callback_data=search_callback,
+                    style=None,
+                )
             )
-        )
-        builder.row(
-            InlineKeyboardButton(
-                text=s.btn_refresh,
-                callback_data=f"{LotsKeyboards.PREFIX_LOTS}:refresh:{account_id}",
+            builder.row(
+                InlineKeyboardButton(
+                    text=s.btn_refresh,
+                    callback_data=f"{LotsKeyboards.PREFIX_LOTS}:refresh:{account_id}",
+                )
             )
-        )
         if bulk and int(bulk.get("total") or 0) > 0:
             if bulk.get("all_inactive"):
                 builder.row(InlineKeyboardButton(

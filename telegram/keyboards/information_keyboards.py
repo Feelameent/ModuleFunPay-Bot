@@ -1,6 +1,13 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot.project_links import COMMUNITY_CHAT_URL, OFFICIAL_CHANNEL_URL, SUPPORT_URL
+from bot.project_links import (
+    ADMIN_URL,
+    COMMUNITY_CHAT_URL,
+    GITHUB_URL,
+    OFFICIAL_CHANNEL_URL,
+    SITE_URL,
+    SUPPORT_URL,
+)
 
 
 class InformationKeyboards:
@@ -10,10 +17,16 @@ class InformationKeyboards:
             return InlineKeyboardButton(text=text, url=url, style=style)
 
         return InlineKeyboardMarkup(inline_keyboard=[
-            [link("📢 Официальный канал", OFFICIAL_CHANNEL_URL, "success")],
-            [link("👥 Сообщество", COMMUNITY_CHAT_URL, "success")],
             [
-                link("👤 Админ проекта", "https://t.me/wawader01", "primary"),
+                link("📢 Официальный канал", OFFICIAL_CHANNEL_URL, "success"),
+                link("👥 Сообщество", COMMUNITY_CHAT_URL, "success"),
+            ],
+            [
+                link("🌐 Официальный сайт", SITE_URL, "primary"),
+                link("💻 GitHub", GITHUB_URL, "primary"),
+            ],
+            [
+                link("👤 Админ", ADMIN_URL, "primary"),
                 link("💬 Поддержка", SUPPORT_URL, "primary"),
             ],
         ])

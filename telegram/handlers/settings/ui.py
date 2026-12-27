@@ -6,7 +6,7 @@ import re
 from aiogram.types import CallbackQuery, Message
 
 from telegram.keyboards.ui import section_separator
-from telegram.utils import LOADING_EMOJI
+from telegram.utils import LOADING_TEXT
 
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -57,6 +57,8 @@ def settings_text(value: object) -> object:
         return text
     if "<b>" not in first and first[:1].isalnum():
         return text
+    if _INPUT_PROMPT_RE.match(_plain_heading(first).lstrip("⬇️✏️📝💬🔑⌨️🔍🔎🌅🌙☀️ ")):
+        return text
     body = "\n".join(remaining)
     if not any(line.lstrip().startswith("⬇️") for line in remaining):
         decorated = remaining.copy()
@@ -78,7 +80,7 @@ def settings_error(title: str, detail: str | None = None) -> str:
 async def show_settings_loading(callback: CallbackQuery) -> None:
     try:
         await callback.message.edit_text(
-            LOADING_EMOJI,
+            LOADING_TEXT,
             reply_markup=None,
             parse_mode="HTML",
         )
@@ -96,7 +98,7 @@ async def show_settings_message_loading(
     if prompt_message_id:
         try:
             await bot.edit_message_text(
-                LOADING_EMOJI,
+                LOADING_TEXT,
                 chat_id=message.chat.id,
                 message_id=prompt_message_id,
                 reply_markup=None,
@@ -109,7 +111,7 @@ async def show_settings_message_loading(
 
     loading_message = await bot.send_message(
         message.chat.id,
-        LOADING_EMOJI,
+        LOADING_TEXT,
         parse_mode="HTML",
     )
     return loading_message.chat.id, loading_message.message_id

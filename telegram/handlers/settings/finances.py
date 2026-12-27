@@ -20,6 +20,7 @@ from telegram.keyboards.settings_finances_kb import (
     FinancesKeyboards, SBP_BANKS,
 )
 from telegram.locales import get_strings
+from telegram.keyboards.ui import without_empty_log_tools
 from telegram.handlers.settings.ui import (
     settings_error,
     settings_screen,
@@ -444,8 +445,7 @@ async def _start_card_input(call: CallbackQuery, bot: Bot, state: FSMContext):
     await bot.edit_message_text(
         settings_text(f"{s.fin_method_card}\n\n"
         "Введите номер карты для вывода.\n\n"
-        "Формат: <code>0000 0000 0000 0000</code>\n\n"
-        "⬇️ Отправьте номер карты:"),
+        "Формат: <code>0000 0000 0000 0000</code>"),
         chat_id=call.message.chat.id,
         message_id=call.message.message_id,
         reply_markup=FinancesKeyboards.card_input_cancel(account_id, s=s),
@@ -485,8 +485,7 @@ async def _select_sbp_bank(call: CallbackQuery, bot: Bot, state: FSMContext):
         settings_text(f"📱 <code>СБП</code> — Номер телефона\n\n"
         f"Банк: <code>{bank}</code>\n\n"
         f"Введите номер телефона для вывода.\n\n"
-        f"Формат: <code>+7XXXXXXXXXX</code>\n\n"
-        f"⬇️ Отправьте номер:"),
+        f"Формат: <code>+7XXXXXXXXXX</code>"),
         chat_id=call.message.chat.id,
         message_id=call.message.message_id,
         reply_markup=FinancesKeyboards.sbp_phone_cancel(account_id, s=s),
@@ -504,9 +503,7 @@ async def _start_usdt_input(call: CallbackQuery, bot: Bot, state: FSMContext):
     })
     await bot.edit_message_text(
         settings_text(f"{s.fin_method_usdt}\n\n"
-        "Введите адрес кошелька <code>TRC20</code>\n"
-        "для вывода.\n\n"
-        "⬇️ Отправьте адрес:"),
+        "Введите адрес кошелька <code>TRC20</code>"),
         chat_id=call.message.chat.id,
         message_id=call.message.message_id,
         reply_markup=FinancesKeyboards.usdt_input_cancel(account_id, s=s),
@@ -787,16 +784,19 @@ async def _show_withdrawal_history(
         settings_text(text),
         chat_id=call.message.chat.id,
         message_id=call.message.message_id,
-        reply_markup=FinancesKeyboards.withdrawal_history(
-            account_id,
-            date_filter=(
-                date_filter.strftime("%d.%m.%Y")
-                if date_filter is not None
-                else None
+        reply_markup=without_empty_log_tools(
+            FinancesKeyboards.withdrawal_history(
+                account_id,
+                date_filter=(
+                    date_filter.strftime("%d.%m.%Y")
+                    if date_filter is not None
+                    else None
+                ),
+                page=page,
+                total_pages=total_pages,
+                s=s,
             ),
-            page=page,
-            total_pages=total_pages,
-            s=s,
+            empty=not logs, filtered=date_filter is not None,
         ),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )

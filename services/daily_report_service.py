@@ -28,6 +28,18 @@ AUTOMATED_MESSAGE_TYPES = (
 )
 
 
+def _lot_id_by_name(session, account_id: int, lot_name: str) -> int | None:
+    """The order came without its lot's number; two lots with one name give no link rather than a wrong one."""
+    known = {
+        row[0]
+        for model in (OrderLog, AutoDeliveryLotConfig)
+        for row in session.query(model.lot_id).filter(
+            model.account_id == account_id, model.lot_name == lot_name, model.lot_id.is_not(None),
+        ).distinct().limit(2)
+    }
+    return known.pop() if len(known) == 1 else None
+
+
 def _in_period(column, period_start: datetime, period_end: datetime):
     return column >= period_start, column < period_end
 
@@ -180,6 +192,7 @@ def collect_daily_report_stats(
     for lot_key, lot_id, sales, total in top_lots_query:
         if lot_id is None:
             lot_name = str(lot_key).removeprefix("name:")
+            lot_id = _lot_id_by_name(session, account_id, lot_name)
         else:
             lot_name = session.query(OrderLog.lot_name).filter(
                 OrderLog.account_id == account_id,

@@ -14,15 +14,30 @@ logger = logging.getLogger("telegram.locales.translator")
 
 CYRILLIC = re.compile("[А-Яа-яЁёІіЇїЄєҐґ]")
 _PLACEHOLDER = re.compile(r"\{\{|\}\}|\{(\d+)\}")
+_NAMED_FIELD = re.compile(r"(?<!\{)\{([a-z_]\w*)\}(?!\})")
 _TAG = re.compile(r"(<[^<>]+>)")
 _EDGE_LEAD = re.compile(r"^[^\wА-Яа-яЁёІіЇїЄєҐґ<\"'«(]+")
 _BOLD_TITLE = re.compile(r"([^\w<]*)<b>([^<>]+)</b>")
 _EDGE_TRAIL = re.compile(r"[\s:.,!?…;]+$")
 _MAX_DEPTH = 4
-_SEPARATORS = re.compile(r"( · | — | – | \| | • | → |; |, )")
+# The comma comes last: "UTC+3 — Москва, Минск" holds the known phrase "Москва, Минск".
+_SEPARATORS = (re.compile(r"( · | — | – | \| | • | → |; | {2,})"), re.compile(r"(, )"))
+# Words of a buyer, a template of the seller, a title of a lot: never the bot's own text.
+_FOREIGN = re.compile(
+    r"(?P<quote><blockquote(?: expandable)?>)(?P<quoted>.*?)(?=</blockquote>)"
+    r"|(?P<said>💬 <i>[^<]*</i>: <code>)(?P<words>.*?)(?=</code>)"
+    r"|(?P<link><a href=[\"']https://funpay\.com/(?:lots|chips|orders|users|chat)/[^\"'>]*[\"']>)(?P<linked>[^<]*)(?=</a>)",
+    re.S,
+)
+_CODE = re.compile(r"(<code>)(.*?)(?=</code>)", re.S)
+_STUBS = frozenset({
+    "Не настроено", "не настроено", "Не задано", "не задано", "нет данных", "— без текста —", "[ошибка расшифровки]",
+})
+_KEPT = re.compile("\ue000(\\d+)\ue001")
 _DATE_AT = re.compile(r"(\d{1,2}\.\d{1,2}(?:\.\d{2,4})?,?) в (\d{1,2}:\d{2}(?::\d{2})?)")
 _LABEL_ENDINGS = (":", "<code>", ":</b>", ":</b> ", "</b>")
 _AT_WORD = {"en": "at", "uk": "о"}
+_COUNTED = re.compile(r"(\d[\d\s.,]*) (\D.*)")
 _PARENTHESIS = re.compile(r"(.*\S) \(([^()]+)\)")
 
 _CATALOG_MODULES = {"en": "telegram.locales.catalog_en", "uk": "telegram.locales.catalog_uk"}
@@ -90,6 +105,8 @@ class _Template:
                 pattern.append("(.*?)")
                 self.order.append(part)
             else:
+                if pattern and part[0].isalpha():  # "{0}ч" is about "5ч", not about "ключ"
+                    pattern.append(r"(?<![^\W\d_])")
                 pattern.append(re.escape(part))
         self.regex = re.compile("".join(pattern), re.S)
         self.parts = _split_template(translation)
@@ -97,6 +114,46 @@ class _Template:
 
     def render(self, values: dict[int, str]) -> str:
         return "".join(values.get(p, "") if isinstance(p, int) else p for p in self.parts)
+
+
+def _hide_foreign(text: str, kept: list[str]) -> str:
+    """Puts marks in place of other people's words, so that a buyer's «Да» does not become "Yes"."""
+    def keep(value: str) -> str:
+        if value in _STUBS or CYRILLIC.search(value) is None:
+            return value
+        kept.append(value)
+        return f"\ue000{len(kept) - 1}\ue001"
+
+    def replace(match: re.Match) -> str:
+        if match["link"]:
+            return match["link"] + keep(match["linked"])
+        if match["said"]:
+            return match["said"] + keep(match["words"])
+        return match["quote"] + _CODE.sub(lambda code: code[1] + keep(code[2]), match["quoted"])
+
+    return _FOREIGN.sub(replace, text)
+
+
+def _locale_phrases(lang: str) -> dict[str, str]:
+    """ru.py → en.py: a screen built without the user's language comes out translated too."""
+    from telegram.locales import _MODULES
+
+    russian, other = _MODULES["ru"], _MODULES[lang]
+    phrases: dict[str, str] = {}
+    for name, source in vars(russian).items():
+        target = getattr(other, name, None)
+        if name.startswith("_") or not isinstance(source, str) or not isinstance(target, str):
+            continue
+        fields: dict[str, str] = {}
+        source, target = (
+            _NAMED_FIELD.sub(lambda match: fields.setdefault(match[1], "{%d}" % len(fields)), text)
+            for text in (source, target)
+        )
+        if CYRILLIC.search(source) and source.count("\n") == target.count("\n"):
+            for line, translated in zip(source.split("\n"), target.split("\n")):
+                if CYRILLIC.search(line):
+                    phrases.setdefault(line.strip(), translated.strip())
+    return phrases
 
 
 class Catalog:
@@ -110,7 +167,7 @@ class Catalog:
         self._cache: dict[str, str] = {}
         items = list(mapping.items())
         for key, value in list(items):
-            if key[:2] in ("· ", "• ") and value[:2] == key[:2] and key[2:] not in mapping:
+            if key[:2] in ("· ", "• ", "├ ", "└ ") and value[:2] == key[:2] and key[2:] not in mapping:
                 items.append((key[2:], value[2:]))
         for key, value in items:
             if not value:
@@ -130,6 +187,10 @@ class Catalog:
                 self.by_suffix.setdefault(last[-2:], []).append(template)
             else:
                 self.generic.append(template)
+        for plain, translated in list(self.exact.items()):  # "📄 Описание" is also "Исправить: Описание"
+            icon = _EDGE_LEAD.match(plain)
+            if icon is not None and translated.startswith(icon[0]) and len(plain) > icon.end():
+                self.exact.setdefault(plain[icon.end():], translated[icon.end():])
         for bucket in (*self.by_prefix.values(), *self.by_suffix.values(), self.generic):
             bucket.sort(key=lambda t: -t.weight)
         for bucket in self.labels.values():
@@ -156,11 +217,16 @@ class Catalog:
             return hit
         if depth >= _MAX_DEPTH:
             return None
-        for step in (self._edges, self._parenthesis, self._segments, self._tags, self._label, self._key_value):
+        for step in (self._edges, self._counted, self._parenthesis, self._segments, self._tags, self._label, self._key_value):
             hit = step(text, depth)
             if hit is not None:
                 return hit
         return self._date_at(text)
+
+    def _counted(self, text: str, depth: int) -> str | None:
+        match = _COUNTED.fullmatch(text)
+        word = self.exact.get(match[2]) if match else None
+        return f"{match[1]} {word}" if match and word else None
 
     def _parenthesis(self, text: str, depth: int) -> str | None:
         match = _PARENTHESIS.fullmatch(text)
@@ -184,19 +250,14 @@ class Catalog:
         return translated_key + ": " + self.line(value, depth + 1)
 
     def _segments(self, text: str, depth: int) -> str | None:
-        pieces = _SEPARATORS.split(text)
-        if len(pieces) < 3:
-            return None
-        changed = False
-        out = []
-        for index, piece in enumerate(pieces):
-            if index % 2 or CYRILLIC.search(piece) is None:
-                out.append(piece)
+        for separators in _SEPARATORS:
+            pieces = separators.split(text)
+            if len(pieces) < 3:
                 continue
-            translated = self.line(piece, depth + 1)
-            changed = changed or translated != piece
-            out.append(translated)
-        return "".join(out) if changed else None
+            out = [piece if index % 2 else self.line(piece, depth + 1) for index, piece in enumerate(pieces)]
+            if out != pieces:
+                return "".join(out)
+        return None
 
     def _date_at(self, text: str) -> str | None:
         if _DATE_AT.search(text) is None:
@@ -270,7 +331,10 @@ class Catalog:
         hit = self.exact.get(text.strip())
         if hit is not None and "\n" in text:
             return hit
-        return "\n".join(self._cached_line(part) for part in text.split("\n"))
+        kept: list[str] = []
+        text = _hide_foreign(text, kept)
+        text = "\n".join(self._cached_line(part) for part in text.split("\n"))
+        return _KEPT.sub(lambda match: kept[int(match.group(1))], text) if kept else text
 
     def _cached_line(self, line: str) -> str:
         hit = self._cache.get(line)
@@ -304,6 +368,8 @@ def get_catalog(lang: str) -> Catalog | None:
             continue
         for source, translated in plugin_catalog.CATALOG.items():
             entries.setdefault(source, translated)
+    for source, translated in _locale_phrases(lang).items():
+        entries.setdefault(source, translated)
     return Catalog(entries, _AT_WORD.get(lang, "at"))
 
 

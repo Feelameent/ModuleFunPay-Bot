@@ -90,7 +90,7 @@ async def _route(callback: CallbackQuery, bot: Bot, state: FSMContext):
             callback,
             state,
             StatusSG.waiting_status_command,
-            "⌨️ <b>Команда статуса</b>",
+            "⌨️ Введите команду статуса",
         )
     elif parts[1] == "schedule":
         await _show_schedule_menu(callback)
@@ -101,7 +101,7 @@ async def _route(callback: CallbackQuery, bot: Bot, state: FSMContext):
             callback,
             state,
             StatusSG.waiting_schedule_start,
-            "🌅 <b>Начало интервала</b>\n\n⬇️ Укажите время в формате <code>ЧЧ:ММ</code>",
+            "🌅 Введите начало интервала в формате <code>ЧЧ:ММ</code>",
             return_to="schedule",
         )
     elif parts[1] == "schedule_end":
@@ -109,7 +109,7 @@ async def _route(callback: CallbackQuery, bot: Bot, state: FSMContext):
             callback,
             state,
             StatusSG.waiting_schedule_end,
-            "🌙 <b>Конец интервала</b>\n\n⬇️ Укажите время в формате <code>ЧЧ:ММ</code>",
+            "🌙 Введите конец интервала в формате <code>ЧЧ:ММ</code>",
             return_to="schedule",
         )
     elif parts[1] == "schedule_inside":
@@ -117,7 +117,7 @@ async def _route(callback: CallbackQuery, bot: Bot, state: FSMContext):
             callback,
             state,
             StatusSG.waiting_schedule_inside_text,
-            "☀️ <b>Статус в интервале</b>",
+            "☀️ Введите статус в интервале",
             return_to="schedule",
         )
     elif parts[1] == "schedule_outside":
@@ -125,7 +125,7 @@ async def _route(callback: CallbackQuery, bot: Bot, state: FSMContext):
             callback,
             state,
             StatusSG.waiting_schedule_outside_text,
-            "🌙 <b>Статус вне интервала</b>",
+            "🌙 Введите статус вне интервала",
             return_to="schedule",
         )
     await callback.answer()
@@ -230,6 +230,13 @@ def _build_schedule_text(settings) -> str:
 async def _toggle_schedule(callback: CallbackQuery):
     account_id = int(callback.data.split(":")[2])
     settings = await SettingsService.get_or_create_settings(account_id)
+    if not settings.status_schedule_enabled and not (
+        settings.status_schedule_inside_text and settings.status_schedule_outside_text
+    ):
+        await callback.answer(
+            "Сначала заполните статус в интервале и вне интервала.", show_alert=True,
+        )
+        return
     previous_status = resolve_status_text(settings)
     await SettingsService.update_setting(
         account_id,

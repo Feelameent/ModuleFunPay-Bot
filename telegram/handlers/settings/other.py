@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ from services.redis_locks import redis_lock
 from database.session import get_session, get_session_sync
 from database.models import AccountSettings
 from services.encryption_service import get_encryption_service
+from services.settings_service import SettingsService
 from services.timezone_defaults import (
     timezone_name_for_offset,
 )
@@ -800,6 +802,12 @@ def _apply_vacation_transition(
 
 
 async def _toggle_vacation(callback: CallbackQuery, bot: Bot, account_id: int):
+    settings = await SettingsService.get_or_create_settings(account_id)
+    with contextlib.suppress(Exception):
+        await callback.message.edit_text(
+            "🏖 Завершаю отпуск, подождите…" if settings.vacation_enabled else "🏖 Начинаю отпуск, подождите…",
+            reply_markup=None,
+        )
     ok, enabling, error = await asyncio.to_thread(
         _apply_vacation_transition,
         account_id,
@@ -809,6 +817,7 @@ async def _toggle_vacation(callback: CallbackQuery, bot: Bot, account_id: int):
             f"❌ {error or 'Не удалось изменить режим.'}",
             show_alert=True,
         )
+        await _show_vacation_menu(callback, bot, account_id)
         return
 
     if not enabling:

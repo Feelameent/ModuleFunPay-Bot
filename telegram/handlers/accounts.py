@@ -16,7 +16,7 @@ from telegram.keyboards.inline import AccountKeyboards
 from telegram.keyboards.ui import section_separator
 from telegram.locales import all_texts, get_strings
 from telegram.states import AccountSG, StateData
-from telegram.utils import LOADING_EMOJI
+from telegram.utils import LOADING_TEXT
 
 logger = logging.getLogger("handlers.accounts")
 
@@ -922,7 +922,7 @@ async def _process_new_golden_key(message: Message, bot: Bot, state: FSMContext,
     if prompt_msg_id:
         try:
             await bot.edit_message_text(
-                LOADING_EMOJI,
+                LOADING_TEXT,
                 chat_id=message.chat.id, message_id=prompt_msg_id, parse_mode="HTML"
             )
         except Exception as error:
@@ -934,7 +934,7 @@ async def _process_new_golden_key(message: Message, bot: Bot, state: FSMContext,
 
     if not prompt_msg_id:
         msg = await bot.send_message(
-            user_id, LOADING_EMOJI, parse_mode="HTML"
+            user_id, LOADING_TEXT, parse_mode="HTML"
         )
         prompt_msg_id = msg.message_id
 
@@ -1206,7 +1206,7 @@ async def _process_new_proxy(message: Message, bot: Bot, state: FSMContext, work
     if prompt_msg_id:
         try:
             await bot.edit_message_text(
-                LOADING_EMOJI,
+                LOADING_TEXT,
                 chat_id=message.chat.id, message_id=prompt_msg_id, parse_mode="HTML"
             )
         except Exception as error:
@@ -1218,7 +1218,7 @@ async def _process_new_proxy(message: Message, bot: Bot, state: FSMContext, work
 
     if not prompt_msg_id:
         msg = await bot.send_message(
-            user_id, LOADING_EMOJI, parse_mode="HTML"
+            user_id, LOADING_TEXT, parse_mode="HTML"
         )
         prompt_msg_id = msg.message_id
 
@@ -1351,7 +1351,7 @@ async def _check_account(
     account_id = int(callback.data.split(":")[1])
 
     await callback.message.edit_text(
-        LOADING_EMOJI,
+        LOADING_TEXT,
         parse_mode="HTML"
     )
 
@@ -1443,7 +1443,7 @@ async def _check_proxy_only(callback: CallbackQuery, bot: Bot, state: FSMContext
         return
 
     await callback.message.edit_text(
-        LOADING_EMOJI,
+        LOADING_TEXT,
         parse_mode="HTML"
     )
 

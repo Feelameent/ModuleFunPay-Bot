@@ -12,12 +12,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, LinkPreviewOptions, Message
 
 from database.models import AccountStatus
+from services import active_orders
 from services.statistics_service import StatisticsService
 from telegram.keyboards.main_menu import MainMenu
 from telegram.keyboards.statistics_keyboards import StatisticsKeyboards
 from telegram.locales import all_texts, get_strings
 from telegram.states import StatisticsSG
-from telegram.utils import LOADING_EMOJI, account_unavailable_text
+from telegram.utils import LOADING_TEXT, account_unavailable_text
 
 logger = logging.getLogger("handlers.statistics")
 
@@ -38,7 +39,6 @@ COOLDOWN_SECONDS = 30
 PAGE_SIZE = 10
 MAX_HISTORY_ITEMS = 100
 CACHE_TTL_SECONDS = 30
-_LOADING_EMOJI = LOADING_EMOJI
 
 
 def _separator(title: str) -> str:
@@ -244,7 +244,7 @@ async def handle_notification_active_orders(callback: CallbackQuery, bot: Bot, s
     if callback.message is None:
         return
     placeholder = await bot.send_message(
-        callback.message.chat.id, "📦 <b>Активные заказы</b>\n⏳ Загружаем активные заказы…",
+        callback.message.chat.id, LOADING_TEXT,
     )
     proxy = callback.model_copy(update={
         "id": "fake",
@@ -495,7 +495,7 @@ async def _load_and_show_stats(
     single_account: bool = False,
 ):
     s = get_strings(user_id)
-    loading_text = _LOADING_EMOJI
+    loading_text = LOADING_TEXT
     if message_id:
         try:
             await bot.edit_message_text(loading_text, chat_id=chat_id, message_id=message_id)
@@ -571,7 +571,7 @@ async def _refresh_stats(callback: CallbackQuery, bot: Bot):
 
     await callback.answer()
     await bot.edit_message_text(
-        _LOADING_EMOJI,
+        LOADING_TEXT,
         chat_id=callback.message.chat.id, message_id=callback.message.message_id,
     )
 
@@ -608,26 +608,20 @@ async def _show_active_orders(callback: CallbackQuery, bot: Bot):
     if callback.id != "fake":
         await callback.answer()
 
-    page, page_requested = _callback_page(callback)
+    page, _ = _callback_page(callback)
 
     account = await _get_account_by_callback(callback)
     if not account:
         return
 
-    cache_key = (callback.from_user.id, account.id, "orders")
-    if (
-        page_requested
-        or _cache_is_fresh(cache_key, StatisticsService.get_active_orders)
-    ) and cache_key in _operation_lists_cache:
-        orders = list(_operation_lists_cache[cache_key])
-        username = account.username
-        fp_id = account.funpay_user_id
-    else:
+    refresh = callback.data.endswith(":refresh")
+    data = None if refresh else active_orders.cached(account.id)
+    if data is None:
         await bot.edit_message_text(
-            "📦 <b>Активные заказы</b>\n⏳ Загружаем активные заказы…",
+            LOADING_TEXT,
             chat_id=callback.message.chat.id, message_id=callback.message.message_id,
         )
-        data = await _run_statistics_call(StatisticsService.get_active_orders, account)
+        data = await active_orders.load(account, fresh=refresh)
         if not data.get("success"):
             await bot.edit_message_text(
                 "📦 <b>Активные заказы</b>\n"
@@ -638,12 +632,9 @@ async def _show_active_orders(callback: CallbackQuery, bot: Bot):
             )
             return
 
-        orders = list(data.get("orders", []))
-        username = data.get("username", account.username)
-        fp_id = data.get("user_id", account.funpay_user_id)
-        _operation_lists_cache[cache_key] = orders
-        _cache_updated_at[cache_key] = time.monotonic()
-        _cache_providers[cache_key] = StatisticsService.get_active_orders
+    orders = list(data.get("orders", []))
+    username = data.get("username", account.username)
+    fp_id = data.get("user_id", account.funpay_user_id)
 
     for o in orders:
         oid = o.get("order_id")
@@ -709,7 +700,7 @@ async def _show_recent_sales(callback: CallbackQuery, bot: Bot):
         fp_id = account.funpay_user_id
     else:
         await bot.edit_message_text(
-            _LOADING_EMOJI,
+            LOADING_TEXT,
             chat_id=callback.message.chat.id, message_id=callback.message.message_id,
         )
         data = await _run_statistics_call(StatisticsService.get_recent_sales, account)
@@ -794,7 +785,7 @@ async def _show_recent_refunds(callback: CallbackQuery, bot: Bot):
         fp_id = account.funpay_user_id
     else:
         await bot.edit_message_text(
-            _LOADING_EMOJI,
+            LOADING_TEXT,
             chat_id=callback.message.chat.id, message_id=callback.message.message_id,
         )
         data = await _run_statistics_call(StatisticsService.get_recent_refunds, account)
@@ -914,7 +905,7 @@ async def _show_order_detail(callback: CallbackQuery, bot: Bot, back_to: str = "
         data = {"success": True, "order": dict(cached)}
     else:
         await bot.edit_message_text(
-            _LOADING_EMOJI,
+            LOADING_TEXT,
             chat_id=callback.message.chat.id, message_id=callback.message.message_id,
         )
         data = await _run_statistics_call(StatisticsService.get_order_detail, account, order_id)
@@ -1047,7 +1038,7 @@ async def _show_lot_stats(
         fp_id = account.funpay_user_id
     else:
         await bot.edit_message_text(
-            _LOADING_EMOJI,
+            LOADING_TEXT,
             chat_id=callback.message.chat.id,
             message_id=callback.message.message_id,
         )
@@ -1272,7 +1263,7 @@ async def _show_combined_stats(callback: CallbackQuery, bot: Bot, force_refresh:
     await callback.answer()
 
     await bot.edit_message_text(
-        _LOADING_EMOJI,
+        LOADING_TEXT,
         chat_id=callback.message.chat.id, message_id=callback.message.message_id,
     )
 
@@ -1387,7 +1378,7 @@ async def _process_orders_page_input(message: Message, bot: Bot, state: FSMConte
         pass
 
     if not prompt_message_id:
-        msg = await message.answer(_LOADING_EMOJI)
+        msg = await message.answer(LOADING_TEXT)
     else:
         from types import SimpleNamespace
         msg = SimpleNamespace(chat=message.chat, message_id=prompt_message_id)

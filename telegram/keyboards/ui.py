@@ -110,19 +110,14 @@ def _settings_toggle_text(text: str, callback_data: str | None) -> str:
     return "Настройка"
 
 
+# English words are matched whole: "add" is also a part of "address".
+_DANGER_WORD_RE = re.compile(r"\b(?:disable|delete|reset|clear)\b")
+_SUCCESS_WORD_RE = re.compile(r"\b(?:save|apply|confirm|create|add|enable|resume|send)\b")
+
+
 def settings_button_style(text: str, callback_data: str | None = None) -> str | None:
     normalized = " ".join(str(text).lower().split())
     callback = str(callback_data or "").lower()
-
-    if ("отмена" in normalized or "cancel" in normalized) and any(
-        marker in callback
-        for marker in (
-            "set_ar:rule:",
-            "set_mt:tmpl:",
-            "set_cc:cmd:",
-        )
-    ):
-        return None
 
     if (
         "назад" in normalized
@@ -147,11 +142,15 @@ def settings_button_style(text: str, callback_data: str | None = None) -> str | 
             "отключ",
             "выключ",
             "disabled",
-            "вимк",
+            "вимкн",
             "сбросить",
             "безвозвратно",
+            "скасувати",
+            "видалити",
+            "очистити",
+            "скинути",
         )
-    ) or normalized.startswith(("❌", "🔴", "🗑")):
+    ) or _DANGER_WORD_RE.search(normalized) or normalized.startswith(("❌", "🔴", "🗑")):
         return "danger"
     if any(
         marker in normalized
@@ -167,8 +166,15 @@ def settings_button_style(text: str, callback_data: str | None = None) -> str | 
             "увімк",
             "возобновить",
             "отправить",
+            "зберегти",
+            "застосувати",
+            "підтвердити",
+            "створити",
+            "додати",
+            "відновити",
+            "надіслати",
         )
-    ) or normalized.startswith(("✅", "🟢")):
+    ) or _SUCCESS_WORD_RE.search(normalized) or normalized.startswith(("✅", "🟢")):
         return "success"
     return "primary"
 
@@ -212,6 +218,31 @@ def finalize_settings_markup(markup: InlineKeyboardMarkup) -> InlineKeyboardMark
             )
         rows.append(styled_row)
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+_LOG_NAVIGATION_RE = re.compile(r"[◀▶≪≫‹›️]+|\d+ ?/ ?\d+")
+
+
+def without_empty_log_tools(
+    markup: InlineKeyboardMarkup, *, empty: bool, filtered: bool = False,
+) -> InlineKeyboardMarkup:
+    """An empty log has nothing to page through, filter or clear.
+
+    ``filtered``: nothing matches the chosen filter; the buttons that change the filter stay.
+    """
+    if not empty:
+        return markup
+    if not filtered:
+        return InlineKeyboardMarkup(inline_keyboard=markup.inline_keyboard[-1:])
+    rows = [
+        [
+            button for button in row
+            if not _LOG_NAVIGATION_RE.fullmatch(button.text.strip())
+            and not button.text.endswith(("Очистить", "Фильтр по дате"))
+        ]
+        for row in markup.inline_keyboard
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=[row for row in rows if row])
 
 
 def account_unavailable_keyboard(

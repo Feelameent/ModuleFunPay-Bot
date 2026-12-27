@@ -1,6 +1,9 @@
+import re
+
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from funpay_api import profiles
 from telegram.keyboards.ui import section_separator, styled_button
 from services.account_errors import humanize_account_error
 
@@ -45,7 +48,7 @@ def _funpay_order_url(order_id: str) -> str:
     return f"https://funpay.com/orders/{order_id}/"
 
 
-def _funpay_lot_url(lot_id: int) -> str:
+def _funpay_lot_url(lot_id: object) -> str:
     return f"https://funpay.com/lots/offer?id={lot_id}"
 
 
@@ -59,6 +62,46 @@ def _escape_html(text: str) -> str:
             .replace("<", "&lt;")
             .replace(">", "&gt;"))
 
+
+def buyer_link(buyer: str, account_name: str = "", chat_id: object = None) -> str:
+    """The buyer's name with a link to the profile; without its number (not seen yet) just the name."""
+    number = profiles.known_id(buyer)
+    chat = re.fullmatch(r"users-(\d+)-(\d+)", str(chat_id or ""))
+    if number is None and chat and account_name:
+        own = str(funpay_profile_ref(account_name))
+        if own in chat.groups():
+            number = int(chat[2] if chat[1] == own else chat[1])
+    if number is None:
+        return f"<code>{_escape_html(buyer)}</code>"
+    return f'<a href="https://funpay.com/users/{number}/">{_escape_html(buyer)}</a>'
+
+
+def _order_link(order_id: str) -> str:
+    return f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
+
+
+def _lot_link(lot_name: str, lot_id: object) -> str:
+    if not lot_id:
+        return f"<code>{_escape_html(lot_name)}</code>"
+    return f'<a href="{_funpay_lot_url(lot_id)}">{_escape_html(lot_name)}</a>'
+
+
+def _order_keyboard(s, order_id: str, chat_id: object, *last_rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
+    first = [InlineKeyboardButton(text=s.notif_btn_order, url=_funpay_order_url(order_id))]
+    if chat_id:
+        first.insert(0, InlineKeyboardButton(text=s.notif_btn_chat, url=_funpay_chat_url(str(chat_id))))
+    return InlineKeyboardMarkup(inline_keyboard=[first, *last_rows])
+
+
+def _problem_keyboard(s, order_id: str, chat_id: object) -> InlineKeyboardMarkup:
+    """The order was not delivered as it should be: everything needed to finish it by hand."""
+    return _order_keyboard(s, order_id, chat_id, [
+        InlineKeyboardButton(text=s.notif_btn_write, callback_data=f"ntf_write:{order_id}"),
+        InlineKeyboardButton(text=s.notif_btn_history, callback_data=f"ntf_history:{order_id}"),
+    ], [InlineKeyboardButton(text=s.notif_btn_refund, callback_data=f"ntf_refund:{order_id}")])
+
+
+DIVIDER = "━" * 12  # a line inside a message, drawn thin by telegram/rich_buttons.py
 
 QUOTE_EXPAND_CHARS = 300
 QUOTE_EXPAND_LINES = 5
@@ -126,7 +169,7 @@ def format_new_order_notification(
     user_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     order_link = f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
 
     if lot_id:
@@ -136,8 +179,8 @@ def format_new_order_notification(
 
     if is_brief:
         text = (
-            f"📦 Новый заказ! <code>#{order_id}</code> • "
-            f"<code>{_escape_html(lot_name)}</code> • <code>{int(price)} ₽</code>"
+            f"📦 Новый заказ! {order_link} • "
+            f"{_lot_link(lot_name, lot_id)} • <code>{int(price)} ₽</code>"
         )
         builder = InlineKeyboardBuilder()
         row_buttons = []
@@ -151,7 +194,7 @@ def format_new_order_notification(
         box = _format_box([
             ("🆔 Заказ:", order_link),
             ("🏷️ Лот:", lot_link),
-            ("👤 Покупатель:", _escape_html(buyer)),
+            ("👤 Покупатель:", buyer_link(buyer, account_name, chat_id)),
             ("💰 Сумма:", f"{int(price)} ₽"),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
@@ -196,7 +239,7 @@ def format_new_message_notification(
     account_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     chat_target = (
         f"{account_id}:{chat_id}"
         if account_id is not None
@@ -223,7 +266,7 @@ def format_new_message_notification(
         keyboard = builder.as_markup()
     else:
         box = _format_box([
-            ("👤 От:", _escape_html(chat_name)),
+            ("👤 От:", buyer_link(chat_name, account_name, chat_id)),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
         ])
@@ -270,7 +313,7 @@ def format_order_confirmed_notification(
     user_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     order_link = f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
 
     if lot_id:
@@ -280,8 +323,8 @@ def format_order_confirmed_notification(
 
     if is_brief:
         text = (
-            f"✅ Заказ <code>#{order_id}</code> подтверждён • "
-            f"<code>{int(price)} ₽</code> • <code>{_escape_html(buyer)}</code>"
+            f"✅ Заказ {order_link} подтверждён • "
+            f"<code>{int(price)} ₽</code> • {buyer_link(buyer, account_name, chat_id)}"
         )
         builder = InlineKeyboardBuilder()
         row_buttons = []
@@ -295,7 +338,7 @@ def format_order_confirmed_notification(
         box = _format_box([
             ("🆔 Заказ:", order_link),
             ("🏷️ Лот:", lot_link),
-            ("👤 Покупатель:", _escape_html(buyer)),
+            ("👤 Покупатель:", buyer_link(buyer, account_name, chat_id)),
             ("💰 Сумма:", f"{int(price)} ₽"),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
@@ -318,6 +361,7 @@ def format_order_confirmed_notification(
             InlineKeyboardButton(text=s.notif_btn_templates, callback_data=f"ntf_templates:{order_id}"),
         )
         builder.row(
+            InlineKeyboardButton(text=s.notif_btn_refund, callback_data=f"ntf_refund:{order_id}"),
             InlineKeyboardButton(text=s.notif_btn_history, callback_data=f"ntf_history:{order_id}"),
         )
         keyboard = builder.as_markup()
@@ -341,7 +385,7 @@ def format_item_delivered_notification(
     user_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     order_link = f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
 
     if lot_id:
@@ -351,8 +395,8 @@ def format_item_delivered_notification(
 
     if is_brief:
         text = (
-            f"📤 Товар выдан! • <code>#{order_id}</code> • "
-            f"<code>{_escape_html(lot_name)}</code> • <code>{int(price)} ₽</code> • "
+            f"📤 Товар выдан! • {order_link} • "
+            f"{_lot_link(lot_name, lot_id)} • <code>{int(price)} ₽</code> • "
             f"<code>Остаток: {remaining_stock} шт.</code>"
         )
         builder = InlineKeyboardBuilder()
@@ -367,7 +411,7 @@ def format_item_delivered_notification(
         box = _format_box([
             ("🆔 Заказ:", order_link),
             ("🏷️ Лот:", lot_link),
-            ("👤 Покупатель:", _escape_html(buyer)),
+            ("👤 Покупатель:", buyer_link(buyer, account_name, chat_id)),
             ("💰 Сумма:", f"{int(price)} ₽"),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
@@ -396,6 +440,7 @@ def format_item_delivered_notification(
             InlineKeyboardButton(text=s.notif_btn_templates, callback_data=f"ntf_templates:{order_id}"),
         )
         builder.row(
+            InlineKeyboardButton(text=s.notif_btn_refund, callback_data=f"ntf_refund:{order_id}"),
             InlineKeyboardButton(text=s.notif_btn_history, callback_data=f"ntf_history:{order_id}"),
         )
         keyboard = builder.as_markup()
@@ -419,7 +464,7 @@ def format_review_notification(
     user_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     order_link = f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
 
     if lot_id:
@@ -431,11 +476,11 @@ def format_review_notification(
 
     if is_brief:
         text = (
-            f"💬 Новый отзыв! {stars_display} • <code>#{order_id}</code> • "
-            f"<code>{_escape_html(buyer)}</code>"
+            f"⭐ Новый отзыв! {stars_display} • {order_link} • "
+            f"{buyer_link(buyer, account_name, chat_id)}"
         )
         if review_text:
-            text += f"\n\nОтзыв:\n<code>{_escape_html(review_text)}</code>"
+            text += f"\n{DIVIDER}\nОтзыв:\n{quote_block(review_text, code=True)}"
 
         builder = InlineKeyboardBuilder()
         row_buttons = []
@@ -449,7 +494,7 @@ def format_review_notification(
         box = _format_box([
             ("🆔 Заказ:", order_link),
             ("🏷️ Лот:", lot_link),
-            ("👤 Покупатель:", _escape_html(buyer)),
+            ("👤 Покупатель:", buyer_link(buyer, account_name, chat_id)),
             ("⭐ Оценка:", stars_display),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
@@ -494,7 +539,7 @@ def format_low_stock_warning_notification(
     time_str: str,
     is_brief: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
 
     if lot_id:
         lot_link = f'<a href="{_funpay_lot_url(lot_id)}">{_escape_html(lot_name)}</a>'
@@ -522,10 +567,8 @@ def format_low_stock_warning_notification(
 
         text = (
             f"⚠️ Товар заканчивается! — {account_link}\n\n"
-            f"{box}\n\n"
-            f"⚠️ Осталось мало товара.\n"
-            f"Пополните лот чтобы избежать\n"
-            f"простоя."
+            f"{box}\n{DIVIDER}\n"
+            "⚠️ Осталось мало товара. Пополните лот, чтобы избежать простоя."
         )
 
         builder = InlineKeyboardBuilder()
@@ -546,7 +589,7 @@ def format_out_of_stock_notification(
     is_deactivated: bool = True,
     is_brief: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
 
     if lot_id:
         lot_link = f'<a href="{_funpay_lot_url(lot_id)}">{_escape_html(lot_name)}</a>'
@@ -575,10 +618,8 @@ def format_out_of_stock_notification(
 
             text = (
                 f"❌ Товар закончился! — {account_link}\n\n"
-                f"{box}\n\n"
-                f"⚠️ Лот скрыт на FunPay.\n"
-                f"Добавьте товары чтобы\n"
-                f"восстановить лот."
+                f"{box}\n{DIVIDER}\n"
+                "⚠️ Лот скрыт на FunPay. Добавьте товары, чтобы восстановить лот."
             )
         else:
             box = _format_box([
@@ -590,10 +631,8 @@ def format_out_of_stock_notification(
 
             text = (
                 f"❌ Товар закончился! — {account_link}\n\n"
-                f"{box}\n\n"
-                f"⚠️ Товар закончился.\n"
-                f"Добавьте товары чтобы\n"
-                f"продолжить продажи."
+                f"{box}\n{DIVIDER}\n"
+                "⚠️ Товар закончился. Добавьте товары, чтобы продолжить продажи."
             )
 
         builder = InlineKeyboardBuilder()
@@ -617,7 +656,8 @@ def format_account_down_notification(
 
     if is_brief:
         text = (
-            f"🔴 <b>Аккаунт</b> {account_display} <b>отключился</b>\n\n"
+            f"🔴 <b>Аккаунт</b> {account_display} <b>отключился</b>\n"
+            f"{section_separator('Аккаунт отключился ' + account_name)}\n\n"
             f"⚠️ Причина: <code>{_escape_html(reason)}</code>"
         )
         builder = InlineKeyboardBuilder()
@@ -636,16 +676,15 @@ def format_account_down_notification(
         keyboard = builder.as_markup()
     else:
         box = _format_box([
-            ("👤 Аккаунт:", account_display),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
-            ("⚠️ Причина:", _escape_html(reason)),
         ])
 
         text = (
-            f"🔴 <b>Аккаунт отключился</b>\n"
-            f"{section_separator('Аккаунт отключился')}\n\n"
-            f"{box}"
+            f"🔴 <b>Аккаунт</b> {account_display} <b>отключился</b>\n"
+            f"{section_separator('Аккаунт отключился ' + account_name)}\n\n"
+            f"{box}\n{DIVIDER}\n"
+            f"⚠️ Причина: <code>{_escape_html(reason)}</code>"
         )
 
         builder = InlineKeyboardBuilder()
@@ -677,7 +716,7 @@ def format_account_restored_notification(
     time_str: str,
     is_brief: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup | None]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
 
     if is_brief:
         text = f"🟢 Аккаунт {account_link} восстановлен"
@@ -689,13 +728,12 @@ def format_account_restored_notification(
         ]])
     else:
         box = _format_box([
-            ("👤 Аккаунт:", account_link),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
         ])
 
         text = (
-            f"🟢 <b>Аккаунт восстановлен!</b>\n\n"
+            f"🟢 <b>Аккаунт {account_link} восстановлен</b>\n\n"
             f"{box}"
         )
 
@@ -716,12 +754,13 @@ def format_proxy_down_notification(
     time_str: str,
     is_brief: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     reason = humanize_account_error(reason)
 
     if is_brief:
         text = (
-            f"🔴 <b>Прокси аккаунта {account_link} отключился</b>\n\n"
+            f"🔴 <b>Прокси {account_link} отключился</b>\n"
+            f"{section_separator('Прокси отключился ' + account_name)}\n\n"
             f"⚠️ Причина: <code>{_escape_html(reason)}</code>"
         )
         builder = InlineKeyboardBuilder()
@@ -740,14 +779,13 @@ def format_proxy_down_notification(
         keyboard = builder.as_markup()
     else:
         box = _format_box([
-            ("👤 Аккаунт:", account_link),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
         ])
 
         text = (
-            f"🔴 <b>Прокси отключился</b>\n"
-            f"{section_separator('Прокси отключился')}\n\n"
+            f"🔴 <b>Прокси {account_link} отключился</b>\n"
+            f"{section_separator('Прокси отключился ' + account_name)}\n\n"
             f"{box}"
         )
 
@@ -780,10 +818,10 @@ def format_proxy_restored_notification(
     time_str: str,
     is_brief: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup | None]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
 
     if is_brief:
-        text = f"🟢 Прокси аккаунта {account_link} восстановлен!"
+        text = f"🟢 Прокси {account_link} восстановлен"
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             styled_button(
                 text="👤 К аккаунту",
@@ -792,13 +830,12 @@ def format_proxy_restored_notification(
         ]])
     else:
         box = _format_box([
-            ("👤 Аккаунт:", account_link),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
         ])
 
         text = (
-            f"🟢 <b>Прокси восстановлен!</b>\n\n"
+            f"🟢 <b>Прокси {account_link} восстановлен</b>\n\n"
             f"{box}"
         )
 
@@ -821,7 +858,7 @@ def format_lot_raised_notification(
     time_str: str,
     is_brief: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup | None]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
 
     if is_brief:
         text = (
@@ -857,7 +894,7 @@ def format_refund_notification(
     user_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     order_link = f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
 
     if lot_id:
@@ -867,7 +904,7 @@ def format_refund_notification(
 
     if is_brief:
         text = (
-            f"↩️ Возврат <code>#{order_id}</code> • <code>{_escape_html(lot_name)}</code> • "
+            f"↩️ Возврат {order_link} • {_lot_link(lot_name, lot_id)} • "
             f"<code>{int(price)} ₽</code>"
         )
         builder = InlineKeyboardBuilder()
@@ -882,7 +919,7 @@ def format_refund_notification(
         box = _format_box([
             ("🆔 Заказ:", order_link),
             ("🏷️ Лот:", lot_link),
-            ("👤 Покупатель:", _escape_html(buyer)),
+            ("👤 Покупатель:", buyer_link(buyer, account_name, chat_id)),
             ("💰 Сумма:", f"{int(price)} ₽"),
             ("📅 Дата:", date_str),
             ("🕐 Время:", time_str),
@@ -918,7 +955,7 @@ def format_daily_report_notification(
     stats: dict,
     settings=None,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{_escape_html(account_name)}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
 
     lines = []
 
@@ -1000,6 +1037,8 @@ def format_daily_report_notification(
 
     if (not settings or settings.report_include_top_lots) and stats.get('top_lots'):
         top_lots = stats.get('top_lots', [])
+        if lines:
+            lines[-1] = DIVIDER  # instead of the empty line
         lines.append("📊 Топ-3 лотов за день")
         medals = ["🥇", "🥈", "🥉"]
         for i, lot in enumerate(top_lots[:3]):
@@ -1032,7 +1071,7 @@ def format_reminder_sent_notification(
     account_name: str,
     reminders: list[dict],
 ) -> tuple[str, str, InlineKeyboardMarkup, InlineKeyboardMarkup]:
-    account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+    account_link = f"<code>{_escape_html(account_name)}</code>"
     count = len(reminders)
 
     lines = [f"🔔 Напоминания отправлены! — {account_link}", ""]
@@ -1044,14 +1083,17 @@ def format_reminder_sent_notification(
         order_id = reminder.get("order_id", "")
         buyer = reminder.get("buyer", "")
         order_link = f'<a href="{_funpay_order_url(order_id)}">#{order_id}</a>'
-        lines.append(f"├ {order_link} • <code>{_escape_html(buyer)}</code>")
+        lines.append(f"├ {order_link} • {buyer_link(buyer)}")
 
     if count > 5:
         lines.append(f"└ ... и ещё <code>{count - 5}</code>")
 
     text_detailed = "\n".join(lines)
 
-    text_brief = f"🔔 Напоминания отправлены! • {account_link}\n\nОтправлено <code>{count}</code>"
+    text_brief = (
+        f"🔔 Напоминания отправлены! • {account_link}\n"
+        f"{section_separator('🔔 Напоминания отправлены!')}\n\nОтправлено <code>{count}</code>"
+    )
 
     builder_detailed = InlineKeyboardBuilder()
     builder_detailed.row(
@@ -1080,7 +1122,7 @@ def format_balance_notification(
             f"<code>{threshold:.0f}₽</code> — {account_name}"
         )
     else:
-        account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
+        account_link = f"<code>{_escape_html(account_name)}</code>"
         text = (
             f"💰 <b>Уведомление о балансе</b>\n\n"
             f"├ Аккаунт: <code>{account_name}</code>\n"
@@ -1098,48 +1140,81 @@ def format_auto_refund_notification(
     stars: int,
     amount: float,
     refund_ok: bool,
-    review_deleted: bool,
-    message_sent: bool,
+    lot_id: object = None,
+    chat_id: object = None,
     is_brief: bool = False,
     user_id: int | None = None,
 ) -> tuple[str, InlineKeyboardMarkup]:
     s = _get_s(user_id)
     stars_display = "⭐" * stars
     amount_str = f"{amount:.0f}" if amount == int(amount) else f"{amount:.2f}"
-    order_url = _funpay_order_url(order_id)
+    buyer_name = buyer_link(buyer, account_name, chat_id)
+    write = InlineKeyboardButton(text=s.notif_btn_write, callback_data=f"ntf_write:{order_id}")
+    refund = [] if refund_ok else [InlineKeyboardButton(text=s.notif_btn_refund, callback_data=f"ntf_refund:{order_id}")]
 
     if is_brief:
-        status = "Автовозврат выполнен!" if refund_ok else "Ошибка автовозврата!"
-        text = (
-            f"🔄 {status} • <code>#{order_id}</code> • "
-            f"<code>{_escape_html(buyer)}</code> • {stars_display} • "
-            f"<code>{amount_str} ₽</code>"
-        )
-        builder = InlineKeyboardBuilder()
-        builder.row(
-            InlineKeyboardButton(text=s.notif_btn_order, url=order_url),
-        )
-        kb = builder.as_markup()
-    else:
-        account_link = f'<a href="{_funpay_account_url(account_name)}">{account_name}</a>'
-        order_link = f'<a href="{order_url}">#{order_id}</a>'
+        status = "↩️ Автовозврат выполнен!" if refund_ok else "❌ Автовозврат не удался!"
+        text = f"{status} • {_order_link(order_id)} • {buyer_name} • {stars_display} • <code>{amount_str} ₽</code>"
+        return text, _order_keyboard(s, order_id, chat_id, [write, *refund])
 
-        box = _format_box([
-            ("🆔 Заказ:", order_link),
-            ("🏷️ Лот:", _escape_html(lot_name)),
-            ("👤 Покупатель:", _escape_html(buyer)),
-            ("⭐ Оценка:", stars_display),
-            ("💰 Сумма:", f"{amount_str} ₽"),
-        ])
+    account_link = f"<code>{_escape_html(account_name)}</code>"
+    title = "↩️ Автовозврат!" if refund_ok else "❌ Автовозврат не удался!"
+    box = _format_box([
+        ("🆔 Заказ:", _order_link(order_id)),
+        ("🏷️ Лот:", _lot_link(lot_name, lot_id)),
+        ("👤 Покупатель:", buyer_name),
+        ("⭐ Оценка:", stars_display),
+        ("💰 Сумма:", f"{amount_str} ₽"),
+    ])
+    text = f"{title} — {account_link}\n\n{box}"
+    if not refund_ok:
+        text += f"\n{DIVIDER}\nПроверьте заказ и при необходимости верните деньги вручную."
+    return text, _order_keyboard(s, order_id, chat_id, [
+        write, InlineKeyboardButton(text=s.notif_btn_templates, callback_data=f"ntf_templates:{order_id}"),
+    ], [*refund, InlineKeyboardButton(text=s.notif_btn_history, callback_data=f"ntf_history:{order_id}")])
 
-        text = f"↩️ Автовозврат! — {account_link}\n\n{box}"
-        if not refund_ok:
-            text += f"\n\nРезультат:\n  {s.af_notification_error}"
 
-        builder = InlineKeyboardBuilder()
-        builder.row(
-            InlineKeyboardButton(text=s.notif_btn_order, url=order_url),
-        )
-        kb = builder.as_markup()
+def format_command_used_notification(command: str, buyer: str, is_brief: bool = False) -> tuple[str, None]:
+    command = f"<code>{_escape_html(command)}</code>"
+    if is_brief:
+        return f"📝 {command} от {buyer_link(buyer)}", None
+    return f"📝 <b>Команда использована</b>\n\nКоманда: {command}\nПокупатель: {buyer_link(buyer)}", None
 
-    return text, kb
+
+def format_delivery_unknown_notification(
+    order_id: str, buyer: str, chat_id: object = None, is_brief: bool = False, user_id: int | None = None,
+) -> tuple[str, InlineKeyboardMarkup]:
+    keyboard = _problem_keyboard(_get_s(user_id), order_id, chat_id)
+    if is_brief:
+        return f"⚠️ Проверьте автовыдачу {_order_link(order_id)}", keyboard
+    box = _format_box([("🆔 Заказ:", _order_link(order_id)), ("👤 Покупатель:", buyer_link(buyer, "", chat_id))])
+    return (
+        f"⚠️ <b>Результат автовыдачи не подтверждён</b>\n\n{box}\n\n"
+        "Товар сохранён в резерве, чтобы исключить повторную выдачу. "
+        "Проверьте чат заказа перед ручными действиями."
+    ), keyboard
+
+
+def format_not_enough_items_notification(
+    order_id: str, lot_name: str, lot_id: object, buyer: str, price: float, needed: int, available: int,
+    date_str: str, time_str: str, chat_id: object = None, is_brief: bool = False, user_id: int | None = None,
+) -> tuple[str, InlineKeyboardMarkup]:
+    keyboard = _problem_keyboard(_get_s(user_id), order_id, chat_id)
+    if is_brief:
+        return (
+            f"⚠️ Недостаточно товаров\n{section_separator('⚠️ Недостаточно товаров')}\n"
+            f"Заказ {_order_link(order_id)}\nНужно: <code>{needed}</code>, есть: <code>{available}</code>"
+        ), keyboard
+    box = _format_box([
+        ("🆔 Заказ:", _order_link(order_id)),
+        ("🏷️ Лот:", _lot_link(lot_name, lot_id)),
+        ("👤 Покупатель:", buyer_link(buyer, "", chat_id)),
+        ("💰 Сумма:", f"{int(price)} ₽"),
+        ("📅 Дата:", date_str),
+        ("🕐 Время:", time_str),
+    ])
+    return (
+        f"⚠️ <b>Недостаточно товаров для автовыдачи</b>\n\n{box}\n\n"
+        f"Требуется: <code>{needed} шт.</code>\nДоступно: <code>{available} шт.</code>\n\n"
+        "Пополните товары или выдайте вручную."
+    ), keyboard

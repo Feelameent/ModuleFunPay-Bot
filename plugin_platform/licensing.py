@@ -428,7 +428,7 @@ async def _renew(bot, warned: list[bool]) -> int:
         if 0 < left < WARN_SECONDS and not warned:
             warned.append(True)
             await _tell(bot, "⚠️ <b>Нет связи с сайтом</b>\n\n"
-                             f"Плагины остановятся через {max(1, round(left / 3600))} ч, если связь не появится.\n"
+                             f"Плагины остановятся через {max(1, round(left / 3600))} ч, если связь не появится. "
                              "Проверьте интернет на сервере.")
     await _tell_installed(bot, report)
     return RETRY_SECONDS if report.failed else pause

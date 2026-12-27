@@ -1233,7 +1233,7 @@ async def _start_welcome_delay_custom(callback: CallbackQuery, bot: Bot, state: 
         StateData.SETTINGS_PROMPT_MESSAGE_ID: callback.message.message_id,
     })
     await callback.message.edit_text(
-        settings_text("⏱️ Указать свою задержку\n\nВведите значение в секундах, от <code>0</code> до <code>300</code>."),
+        settings_text("⏱️ Указать свою задержку\n\nВведите задержку в секундах, от <code>0</code> до <code>300</code>."),
         reply_markup=MessagesKeyboards.welcome_delay_cancel(account_id, s=s),
     )
     await callback.answer()
@@ -1263,7 +1263,7 @@ async def _process_welcome_delay_custom(message: Message, bot: Bot, state: FSMCo
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>"),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.welcome_delay_cancel(account_id, s=s))
             except Exception:
@@ -1407,7 +1407,7 @@ async def _process_welcome_cooldown_custom(message: Message, bot: Bot, state: FS
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число от <code>1</code> до <code>720</code>.\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число от <code>1</code> до <code>720</code>."),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.welcome_delay_cancel(account_id, s=s))
             except Exception:
@@ -1502,6 +1502,18 @@ async def _show_responder(callback: CallbackQuery, bot: Bot, state: FSMContext):
     await callback.answer()
 
 
+def _list_title(title: str, items, empty: str) -> str:
+    return settings_text(title if items else f"{title}\n\n{empty}")
+
+
+def _rules_title(rules) -> str:
+    return _list_title("📝 Мои правила", rules, "Правила ещё не созданы")
+
+
+def _commands_title(commands) -> str:
+    return _list_title("⌨️ Мои команды", commands, "Команды ещё не созданы")
+
+
 async def _toggle_responder(callback: CallbackQuery, bot: Bot, state: FSMContext):
     account_id = int(callback.data.split(":")[-1])
     settings = await SettingsService.get_or_create_settings(account_id)
@@ -1532,7 +1544,7 @@ async def _show_rules_list(callback: CallbackQuery, bot: Bot, state: FSMContext)
     rules = await SettingsService.get_responder_rules(account_id)
 
     await callback.message.edit_text(
-        settings_text("📝 Мои правила"),
+        _rules_title(rules),
         reply_markup=MessagesKeyboards.rules_list(account_id, rules, s=s),
     )
     await callback.answer()
@@ -1706,13 +1718,13 @@ async def _process_rule_response(message: Message, bot: Bot, state: FSMContext):
     if prompt_msg_id:
         try:
             await bot.edit_message_text(
-                settings_text("📝 Мои правила"), chat_id=message.chat.id, message_id=prompt_msg_id,
+                _rules_title(rules), chat_id=message.chat.id, message_id=prompt_msg_id,
                 reply_markup=kb,
             )
             return
         except Exception:
             pass
-    await bot.send_message(user_id, settings_text("📝 Мои правила"), reply_markup=kb)
+    await bot.send_message(user_id, _rules_title(rules), reply_markup=kb)
 
 
 async def _start_edit_rule_keywords(callback: CallbackQuery, bot: Bot, state: FSMContext):
@@ -1994,7 +2006,7 @@ async def _show_commands_list(callback: CallbackQuery, bot: Bot, state: FSMConte
     account_id = int(callback.data.split(":")[-1])
     commands = await SettingsService.get_chat_commands(account_id)
     await callback.message.edit_text(
-        settings_text("⌨️ Мои команды"),
+        _commands_title(commands),
         reply_markup=MessagesKeyboards.commands_list(account_id, commands, s=s),
     )
     await callback.answer()
@@ -2168,13 +2180,13 @@ async def _process_cmd_response(message: Message, bot: Bot, state: FSMContext):
     if prompt_msg_id:
         try:
             await bot.edit_message_text(
-                settings_text("⌨️ Мои команды"), chat_id=message.chat.id, message_id=prompt_msg_id,
+                _commands_title(commands), chat_id=message.chat.id, message_id=prompt_msg_id,
                 reply_markup=kb,
             )
             return
         except Exception:
             pass
-    await bot.send_message(user_id, settings_text("⌨️ Мои команды"), reply_markup=kb)
+    await bot.send_message(user_id, _commands_title(commands), reply_markup=kb)
 
 
 async def _start_edit_command_name(callback: CallbackQuery, bot: Bot, state: FSMContext):
@@ -2535,7 +2547,7 @@ async def _start_cmd_delay_custom(callback: CallbackQuery, bot: Bot, state: FSMC
         StateData.SETTINGS_PROMPT_MESSAGE_ID: callback.message.message_id,
     })
     await callback.message.edit_text(
-        settings_text("⏱️ Указать свою задержку\n\nВведите значение в секундах, от <code>0</code> до <code>300</code>."),
+        settings_text("⏱️ Указать свою задержку\n\nВведите задержку в секундах, от <code>0</code> до <code>300</code>."),
         reply_markup=MessagesKeyboards.command_input_cancel(account_id, cmd_id, s=s),
     )
     await callback.answer()
@@ -2566,7 +2578,7 @@ async def _process_cmd_delay_custom(message: Message, bot: Bot, state: FSMContex
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>"),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.command_input_cancel(account_id, cmd_id, s=s))
             except Exception:
@@ -2682,7 +2694,7 @@ async def _start_rule_delay_custom(callback: CallbackQuery, bot: Bot, state: FSM
         StateData.SETTINGS_PROMPT_MESSAGE_ID: callback.message.message_id,
     })
     await callback.message.edit_text(
-        settings_text("⏱️ Указать свою задержку\n\nВведите значение в секундах, от <code>0</code> до <code>300</code>."),
+        settings_text("⏱️ Указать свою задержку\n\nВведите задержку в секундах, от <code>0</code> до <code>300</code>."),
         reply_markup=MessagesKeyboards.rule_input_cancel(account_id, rule_id, s=s),
     )
     await callback.answer()
@@ -2713,7 +2725,7 @@ async def _process_rule_delay_custom(message: Message, bot: Bot, state: FSMConte
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>"),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.rule_input_cancel(account_id, rule_id, s=s))
             except Exception:
@@ -3128,7 +3140,7 @@ async def _process_offline_delay_custom(message: Message, bot: Bot, state: FSMCo
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число от <code>0</code> до <code>300</code>"),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.offline_time_cancel(account_id, s=s))
             except Exception:
@@ -3234,7 +3246,7 @@ async def _start_offline_cooldown_custom(callback: CallbackQuery, bot: Bot, stat
         StateData.SETTINGS_PROMPT_MESSAGE_ID: callback.message.message_id,
     })
     await callback.message.edit_text(
-        settings_text("⏰ Свой кулдаун оффлайна\n\nВведите количество часов (1-720):\n\n⬇️ Отправьте число:"),
+        settings_text("⏰ Свой кулдаун оффлайна\n\nВведите количество часов (1-720):"),
         reply_markup=MessagesKeyboards.offline_time_cancel(account_id, s=s),
     )
     await callback.answer()
@@ -3264,7 +3276,7 @@ async def _process_offline_cooldown_custom(message: Message, bot: Bot, state: FS
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число от <code>1</code> до <code>720</code>.\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число от <code>1</code> до <code>720</code>."),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.offline_time_cancel(account_id, s=s))
             except Exception:
@@ -3523,9 +3535,8 @@ async def _start_edit_template_name(callback: CallbackQuery, bot: Bot, state: FS
     })
     await callback.message.edit_text(
         settings_text(
-            "📝 Введите название заготовки\n\n"
-            "Текущее название:\n"
-            f"<blockquote><code>{_escape(template.name)}</code></blockquote>"
+            "📝 Введите название заготовки\n"
+            f"Текущее название: <code>{_escape(template.name)}</code>"
         ),
         reply_markup=MessagesKeyboards.template_input_cancel(account_id, tmpl_id, s=s),
         parse_mode="HTML",
@@ -3913,7 +3924,7 @@ async def _process_review_chat_message_delay_custom(message: Message, bot: Bot, 
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число"),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.review_chat_message_delay_cancel(account_id, s=s),
                 )
@@ -3999,7 +4010,7 @@ async def _process_review_chat_message_delay_random(message: Message, bot: Bot, 
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите числа через дефис\n\n⬇️ Отправьте диапазон:"),
+                    settings_text("❌ Введите числа через дефис"),
                     chat_id=message.chat.id, message_id=prompt_msg_id, reply_markup=cancel_kb,
                 )
             except Exception:
@@ -4407,7 +4418,7 @@ async def _process_confirmation_chat_message_delay_custom(message: Message, bot:
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите число\n\n⬇️ Отправьте число:"),
+                    settings_text("❌ Введите число"),
                     chat_id=message.chat.id, message_id=prompt_msg_id,
                     reply_markup=MessagesKeyboards.confirmation_chat_message_delay_cancel(account_id, s=s),
                 )
@@ -4493,7 +4504,7 @@ async def _process_confirmation_chat_message_delay_random(message: Message, bot:
         if prompt_msg_id:
             try:
                 await bot.edit_message_text(
-                    settings_text("❌ Введите числа через дефис\n\n⬇️ Отправьте диапазон:"),
+                    settings_text("❌ Введите числа через дефис"),
                     chat_id=message.chat.id, message_id=prompt_msg_id, reply_markup=cancel_kb,
                 )
             except Exception:

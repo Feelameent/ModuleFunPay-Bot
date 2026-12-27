@@ -187,7 +187,7 @@ class OtherKeyboards:
     ) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
 
-        toggle = "⏸ Завершить отпуск" if enabled else "▶️ Начать отпуск"
+        toggle = "⏸ Отключить" if enabled else "▶️ Включить"
         builder.button(
             text=toggle,
             callback_data=f"{OtherKeyboards.PREFIX_VACATION}:toggle:{account_id}",
@@ -215,7 +215,7 @@ class OtherKeyboards:
 
         builder.button(
             text=(
-                "▶️ Запустить уведомления"
+                "▶️ Включить уведомления"
                 if mute_notifications
                 else "⏸ Отключить уведомления"
             ),

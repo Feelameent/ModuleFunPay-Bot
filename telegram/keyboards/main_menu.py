@@ -20,7 +20,7 @@ class MainMenu:
 
         builder = ReplyKeyboardBuilder()
 
-        builder.row(KeyboardButton(text=s.mm_accounts), KeyboardButton(text=s.mm_statistics))
-        builder.row(KeyboardButton(text=s.mm_settings), KeyboardButton(text=s.mm_plugins))
-        builder.row(KeyboardButton(text=s.mm_info))
+        rows = ((s.mm_accounts, s.mm_statistics), (s.mm_settings, s.mm_plugins), (s.mm_info,))
+        for row in rows:
+            builder.row(*(KeyboardButton(text=text) for text in row))
         return builder.as_markup(resize_keyboard=True)
