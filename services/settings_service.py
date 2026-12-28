@@ -482,6 +482,17 @@ class SettingsService:
             return list(result.scalars().all())
 
     @staticmethod
+    async def stars_with_review_template(account_id: int) -> set[int]:
+        async with get_session() as session:
+            result = await session.execute(
+                select(ReviewResponseTemplate.stars).where(
+                    ReviewResponseTemplate.account_id == account_id,
+                    ReviewResponseTemplate.is_active.is_(True),
+                ).distinct()
+            )
+            return set(result.scalars().all())
+
+    @staticmethod
     async def add_review_template(account_id: int, stars: int, text: str) -> ReviewResponseTemplate:
         async with get_session() as session:
             template = ReviewResponseTemplate(

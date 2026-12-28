@@ -4029,7 +4029,7 @@ async def _show_rcm_stars_menu(callback: CallbackQuery, bot: Bot, state: FSMCont
     with get_session_sync() as session:
         for star in range(1, 6):
             tpl = session.query(ReviewChatMessageTemplate).filter_by(
-                account_id=account_id, stars=star
+                account_id=account_id, stars=star, is_active=True
             ).first()
             star_has[star] = bool(tpl)
     text = "⭐ <b>Ответы по звёздам</b>"

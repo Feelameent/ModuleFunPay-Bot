@@ -845,6 +845,7 @@ class MessagesKeyboards:
             builder.button(
                 text=f"{stars_labels[star]}",
                 callback_data=f"{MessagesKeyboards.PREFIX_RCM}:star:{account_id}:{star}",
+                style="success" if star_has_template.get(star) else "primary",
             )
         builder.button(text=s.btn_back, callback_data=f"{MessagesKeyboards.PREFIX_RCM}:{account_id}")
         builder.adjust(2, 2, 1, 1)

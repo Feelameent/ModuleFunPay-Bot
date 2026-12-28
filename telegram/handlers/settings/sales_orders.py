@@ -4122,7 +4122,9 @@ async def _show_review_stars_menu(callback: CallbackQuery, bot: Bot, state: FSMC
     account_id = int(callback.data.split(":")[-1])
     await callback.message.edit_text(
         settings_text("⭐ <b>Ответы по звёздам</b>"),
-        reply_markup=SalesKeyboards.review_stars_menu(account_id, s=s),
+        reply_markup=SalesKeyboards.review_stars_menu(
+            account_id, await SettingsService.stars_with_review_template(account_id), s=s,
+        ),
         parse_mode="HTML",
     )
     await callback.answer()

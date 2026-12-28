@@ -66,9 +66,12 @@ _OFFER_ID_HTML_RES = (
 )
 
 
+STALE_SESSION_TEXT = "Обновите страницу"
+
+
 def _is_stale_session_error(error: Exception) -> bool:
     text = str(error)
-    return text.startswith("Ошибка 400") and "Обновите страницу" in text
+    return text.startswith("Ошибка 400") and STALE_SESSION_TEXT in text
 
 
 def _order_page_without_chat(html: str) -> BeautifulSoup:
@@ -312,6 +315,8 @@ class Account:
         payload: Any = None,
         exclude_phpsessid: bool = False,
         raise_not_200: bool = False,
+        *,
+        refresh_stale: bool = True,
     ) -> requests.Response:
         if headers is None:
             headers = {}
@@ -366,6 +371,21 @@ class Account:
 
         if response.url.endswith("account/login"):
             raise AuthenticationError("Невалидный golden_key")
+
+        if (
+            refresh_stale
+            and response.status_code == 400
+            and api_method == "lots/offerSave"
+            and isinstance(payload, dict)
+            and STALE_SESSION_TEXT in (response.text or "")
+        ):
+            # Другой процесс сменил сессию, пока готовился лот. FunPay ничего не сохранил: повторяем один раз.
+            logger.info("FunPay account=%s: сессия устарела, повторяю сохранение лота", self.id)
+            self.get()
+            return self.method(
+                request_method, api_method, headers, {**payload, "csrf_token": self.csrf_token},
+                exclude_phpsessid, raise_not_200, refresh_stale=False,
+            )
 
         if raise_not_200 and response.status_code != 200:
             details = (response.text or "").strip()[:500]

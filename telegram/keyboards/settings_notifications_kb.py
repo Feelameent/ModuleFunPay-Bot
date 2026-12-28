@@ -68,12 +68,12 @@ class NotificationsKeyboards:
             ("notify_new_order", "notify_new_message"),
             ("notify_order_confirmed", "notify_item_delivered"),
             ("notify_review", "notify_low_stock_warning"),
-            ("notify_low_stock", "notify_reminder_sent"),
+            ("notify_low_stock", "notify_auto_withdrawal"),
             ("notify_account_down", "notify_account_restored"),
             ("notify_proxy_down", "notify_proxy_restored"),
             ("notify_lot_raised", "notify_daily_report"),
             ("notify_refund", "notify_auto_refund"),
-            ("notify_auto_withdrawal",),
+            ("notify_reminder_sent",),  # длинная подпись
         ):
             builder.row(*(buttons[field] for field in row_fields))
         builder.row(

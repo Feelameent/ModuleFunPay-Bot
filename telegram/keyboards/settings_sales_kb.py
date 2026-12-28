@@ -855,7 +855,8 @@ class SalesKeyboards:
         return finalize_settings_markup(builder.as_markup())
 
     @staticmethod
-    def review_stars_menu(account_id: int, s=None) -> InlineKeyboardMarkup:
+    def review_stars_menu(account_id: int, stars_with_template: set[int] | frozenset[int] = frozenset(), s=None) -> InlineKeyboardMarkup:
+        """Green — the rating has its own enabled template."""
         if s is None: s = _ru
         builder = InlineKeyboardBuilder()
         stars_labels = {n: f"⭐ {n}" for n in range(1, 6)}
@@ -863,6 +864,7 @@ class SalesKeyboards:
             builder.button(
                 text=stars_labels[star],
                 callback_data=f"{SalesKeyboards.PREFIX_RV}:star:{account_id}:{star}",
+                style="success" if star in stars_with_template else "primary",
             )
         builder.button(
             text=s.btn_back,
