@@ -142,7 +142,7 @@ def _build_history_parts(
             author = (
                 "<i><b>🤖 Вы (MODULE):</b></i> "
                 if by_bot
-                else "<i><b>😎 Вы:</b></i> "
+                else "<i><b>🧑‍💻 Вы:</b></i> "
             )
         elif author_id == 0:
             author = "<i><b>🔰 FunPay:</b></i> "
