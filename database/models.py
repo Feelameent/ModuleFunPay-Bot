@@ -1068,6 +1068,14 @@ class UserFSMState(Base):
         return f"<UserFSMState(user_id={self.user_id}, state={self.state})>"
 
 
+class BotImage(Base):
+    """Сообщения с картинками, которые отправил бот (services/bot_images.py)."""
+    __tablename__ = "bot_images"
+
+    message_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
 class FunPayChatOutbox(Base):
     __tablename__ = "funpay_chat_outbox"
     __table_args__ = (

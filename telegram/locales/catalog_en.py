@@ -1720,6 +1720,7 @@ CATALOG: dict[str, str] = {
     "Переменные: <code>{{name}} {{min_days}} {{max_days}} {{collection}} {{model}} {{backdrop}} {{site}}</code>": "Variables: <code>{{name}} {{min_days}} {{max_days}} {{collection}} {{model}} {{backdrop}} {{site}}</code>",
     "⏸ Выключить сайт": "⏸ Turn the site off",
     "📝 Шаблон": "📝 Template",
+    "Аренда {0} закончится {1}. Продлить: {2} #{3}.": "The rental of {0} ends {1}. To extend: {2} #{3}.",
     "Наценка добавляется к цене Marketapp на сайте и в личном лоте покупателя. На цену витринного лота она не влияет.": "The markup is added to the Marketapp price on the site and in the buyer's personal lot. It does not change the showcase lot price.",
     "📈 Наценка на сайте: <code>{0}</code>": "📈 Site markup: <code>{0}</code>",
     "<b>Переменные:</b> <code>{0}</code>": "<b>Variables:</b> <code>{0}</code>",

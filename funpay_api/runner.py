@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from bs4 import BeautifulSoup
@@ -14,6 +15,7 @@ from funpay_api.account import RUNNER_MAX_CHAT_NODES, strip_invisible_suffix
 from funpay_api.exceptions import AuthenticationError
 from funpay_api import profiles
 from funpay_api.staff import kind_from_html, known_kind as known_staff_kind
+from services import bot_images
 
 if TYPE_CHECKING:
     from funpay_api.account import Account
@@ -52,6 +54,7 @@ class NewOrderEvent:
     status: str
     amount: int = 1
     lot_id: int | None = None
+    bought_at: str | None = None  # когда заказ купили, ISO, UTC
 
 
 @dataclass
@@ -62,6 +65,7 @@ class OrderStatusChangedEvent:
     price: float
     old_status: str
     new_status: str
+    bought_at: str | None = None
 
 
 @dataclass
@@ -70,6 +74,20 @@ class NewFeedbackEvent:
     order_id: str
     buyer: str
 
+
+def _bought_at(order: dict) -> str | None:
+    date = order.get("parsed_date")
+    if not isinstance(date, datetime):
+        return None
+    if date > datetime.utcnow() + timedelta(days=1):  # FunPay не пишет год: декабрьский заказ в январе
+        date = date.replace(year=date.year - 1, day=min(date.day, 28) if date.month == 2 else date.day)
+    return date.replace(tzinfo=timezone.utc).isoformat()
+
+
+SALES_WINDOW = 50        # столько последних продаж читается при каждом изменении
+PAID_PAGE = 100          # столько неподтверждённых заказов на странице FunPay
+OLD_CHECKS = 20          # столько старых заказов проверяется за один раз
+OLD_CHECKS_LONG = 5      # если неподтверждённых больше страницы: пропавший заказ мог просто не поместиться
 
 BOT_CHARACTER = "\u2064"
 
@@ -91,6 +109,7 @@ class Runner:
 
         self._chat_last_msg: dict[int, int] = {}
         self._saved_orders: dict[str, str] | None = None
+        self._old_paid_listed = False
         self._bot_message_ids: dict[int, list[int]] = {}
         self.answered_messages: set[int] = set()
         self._cleanup_counter: int = 0
@@ -288,7 +307,7 @@ class Runner:
                             is_bot_message = marked_as_bot or (
                                 chat_id in self._bot_message_ids
                                 and msg_id in self._bot_message_ids[chat_id]
-                            )
+                            ) or bool(image_link and bot_images.known([msg_id]))
                             if not is_bot_message:
                                 self.answered_messages.update(
                                     earlier.message_id for earlier in events
@@ -365,7 +384,7 @@ class Runner:
             attempts = 3
             for attempt in range(attempts):
                 try:
-                    snapshot = self.account.get_sales(max_count=50)
+                    snapshot = self.account.get_sales(max_count=SALES_WINDOW)
                 except Exception as exc:
                     logger.error(
                         "Ошибка получения заказов (попытка %s/%s): %s",
@@ -378,9 +397,9 @@ class Runner:
                         raise
                 else:
                     saved_count = len(self._saved_orders or {})
-                    expected_minimum = min(saved_count, 50)
+                    expected_minimum = min(saved_count, SALES_WINDOW)
                     suspicious = (
-                        len(snapshot) > 50
+                        len(snapshot) > SALES_WINDOW
                         or (
                             protect_saved
                             and expected_minimum > 0
@@ -414,6 +433,7 @@ class Runner:
                 self._saved_orders = {}
                 for order in orders:
                     self._saved_orders[order["order_id"]] = order["status"]
+                self._follow_old_paid(orders, self._saved_orders)
                 # Курсор сдвигаем только вместе с полученными данными, иначе событие потеряется.
                 self._last_order_tag = order_tag
             return events
@@ -444,6 +464,7 @@ class Runner:
                     status=status,
                     amount=order.get("amount", 1),
                     lot_id=order.get("lot_id"),
+                    bought_at=_bought_at(order),
                 ))
                 if status == "closed":
                     events.append(OrderStatusChangedEvent(
@@ -453,6 +474,7 @@ class Runner:
                         price=order.get("price", 0.0),
                         old_status="paid",
                         new_status="closed",
+                        bought_at=_bought_at(order),
                     ))
             elif self._saved_orders[oid] != status and self._saved_orders[oid] != "unknown":
                 events.append(OrderStatusChangedEvent(
@@ -462,9 +484,57 @@ class Runner:
                     price=order.get("price", 0.0),
                     old_status=self._saved_orders[oid],
                     new_status=status,
+                    bought_at=_bought_at(order),
                 ))
+
+        events.extend(self._follow_old_paid(orders, now_orders))
 
         self._saved_orders = now_orders
         # Курсор и список продаж меняются вместе.
         self._last_order_tag = order_tag
+        return events
+
+    def _follow_old_paid(self, snapshot: list[dict], now_orders: dict[str, str]) -> list[OrderStatusChangedEvent]:
+        """Неподтверждённые заказы старше последних продаж. Их помнит ``now_orders``, пока заказ не закроют."""
+        old = [oid for oid, status in (self._saved_orders or {}).items() if status == "paid" and oid not in now_orders]
+        if len(snapshot) < SALES_WINDOW and not old:
+            return []
+        if not old and self._old_paid_listed:
+            return []
+        now_orders.update(dict.fromkeys(old, "paid"))
+        try:
+            paid = {order["order_id"]: order for order in self.account.get_sales(state="paid", max_count=PAID_PAGE)}
+        except Exception as error:
+            logger.warning("Старые неподтверждённые заказы не проверены: %s", type(error).__name__)
+            return []
+        if not self._old_paid_listed:
+            dates = [order["parsed_date"] for order in snapshot if order.get("parsed_date")]
+            for oid, order in paid.items():
+                # Заказ новее списка продаж не добавляем: он должен прийти как новый.
+                if oid not in now_orders and dates and order.get("parsed_date") and order["parsed_date"] < min(dates):
+                    now_orders[oid] = "paid"
+            self._old_paid_listed = True
+
+        events = []
+        limit = OLD_CHECKS if len(paid) < PAID_PAGE else OLD_CHECKS_LONG
+        for oid in [oid for oid in old if oid not in paid][:limit]:
+            try:
+                details = self.account.get_order_details(oid)
+            except Exception as error:
+                logger.warning("Старый заказ #%s не проверен: %s", oid, type(error).__name__)
+                continue
+            del now_orders[oid]
+            if details.get("status") not in ("closed", "refunded"):
+                now_orders[oid] = "paid"  # в конец очереди: в следующий раз проверяются другие
+                continue
+            events.append(OrderStatusChangedEvent(
+                order_id=oid,
+                buyer=details.get("buyer", ""),
+                lot_name=details.get("lot_name", ""),
+                price=details.get("price", 0.0),
+                old_status="paid",
+                new_status=details["status"],
+                bought_at=_bought_at({"parsed_date": self.account._parse_funpay_date(
+                    f"{details.get('date', '')}, {details.get('time', '')}")}),
+            ))
         return events

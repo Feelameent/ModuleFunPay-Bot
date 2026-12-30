@@ -525,6 +525,16 @@ def _traced_order_event(bot, account_id: int, user_id: int, fp_account: Account,
     order_log("handled", event.order_id, account_id, user_id, ms=int((time.monotonic() - started) * 1000))
 
 
+def _bought_at(event) -> dict:
+    """Дата покупки для записи о заказе. Без неё заказ, купленный раньше, стал бы сегодняшней продажей."""
+    try:
+        bought = datetime.fromisoformat(event.bought_at)
+    except (AttributeError, TypeError, ValueError):
+        return {}
+    # FunPay показывает время до минуты, свежему заказу точнее время записи.
+    return {"created_at": bought} if datetime.now(timezone.utc) - bought > timedelta(minutes=10) else {}
+
+
 def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, event: NewOrderEvent, skip_auto_responses: bool = False):
     order_timing_started = time.monotonic()
     logger.info(f"[{account_id}] Новый заказ #{event.order_id} от {event.buyer}")
@@ -665,7 +675,6 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
         order_log = session.query(OrderLog).filter_by(
             account_id=account_id,
             order_id=str(event.order_id),
-            status="new",
         ).order_by(OrderLog.id.desc()).first()
         if order_log is None:
             order_log = OrderLog(
@@ -679,6 +688,7 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
                 quantity=order_quantity,
                 status="new",
                 automation_eligible=not skip_auto_responses,
+                **_bought_at(event),
             )
             session.add(order_log)
         else:
@@ -1861,6 +1871,7 @@ def handle_order_status_changed(
                     commission=0.0,
                     status="confirmed",
                     confirmed_at=now,
+                    **_bought_at(event),
                 )
                 session.add(order_log)
 
@@ -1990,6 +2001,7 @@ def handle_order_status_changed(
                     commission=0.0,
                     status="refunded",
                     refunded_at=now,
+                    **_bought_at(event),
                 )
                 session.add(order_log)
 

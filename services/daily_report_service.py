@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import String, case, cast, desc, distinct, func, literal
+from sqlalchemy import String, case, cast, desc, distinct, func, literal, or_
 
 from database.models import (
     AutoDeliveryProduct,
@@ -44,6 +44,20 @@ def _in_period(column, period_start: datetime, period_end: datetime):
     return column >= period_start, column < period_end
 
 
+def _not_bought_now(session, account_id: int, period) -> list[int]:
+    """Записи, созданные самим подтверждением или возвратом: заказ купили раньше, дата покупки неизвестна."""
+    rows = session.query(
+        OrderLog.id, OrderLog.created_at, OrderLog.confirmed_at, OrderLog.refunded_at,
+    ).filter(
+        OrderLog.account_id == account_id, *period,
+        or_(OrderLog.confirmed_at.is_not(None), OrderLog.refunded_at.is_not(None)),
+    )
+    return [
+        row_id for row_id, created, *changed in rows
+        if any(moment and abs((moment - created).total_seconds()) < 5 for moment in changed)
+    ]
+
+
 def _transition_column(name: str):
     return getattr(OrderLog, name, OrderLog.created_at)
 
@@ -58,6 +72,9 @@ def collect_daily_report_stats(
     fp_account=None,
 ) -> dict[str, Any]:
     created_period = _in_period(OrderLog.created_at, period_start, period_end)
+    older = _not_bought_now(session, account_id, created_period)
+    if older:
+        created_period = (*created_period, OrderLog.id.not_in(older))
     sales_count = session.query(func.count(distinct(OrderLog.order_id))).filter(
         OrderLog.account_id == account_id,
         *created_period,

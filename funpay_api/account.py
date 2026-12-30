@@ -32,6 +32,7 @@ from funpay_api.exceptions import (
     RefundRefused,
     RequestCancelled,
 )
+from services import bot_images
 from services.funpay_message_limits import (
     FUNPAY_MESSAGE_MAX_CHARS,
     funpay_text_problem,
@@ -1455,6 +1456,8 @@ class Account:
                     for message in messages:
                         if str(message.get("author")) != str(self.id):
                             continue
+                        if "chat-img-link" not in str(message.get("html") or "chat-img-link"):
+                            continue
                         try:
                             own_ids.append(int(message["id"]))
                         except (ValueError, TypeError, KeyError):
@@ -1462,6 +1465,9 @@ class Account:
                     result["ordered_message_id"] = max(own_ids) if own_ids else None
                 break
 
+        image_message_id = result.get("ordered_message_id")
+        if image_message_id is not None:
+            bot_images.remember(image_message_id)
         if self._bot_message_callback:
             message_id = result.get("ordered_message_id")
             if message_id is not None:
@@ -1607,6 +1613,12 @@ class Account:
                 "image_link": image_link,
                 "image_name": image_name,
             })
+
+        pictures = [m for m in messages if m["image_link"] and m["author_id"] == self.id and not m["by_bot"]]
+        if pictures:
+            sent_by_bot = bot_images.known(m["id"] for m in pictures)
+            for message in pictures:
+                message["by_bot"] = int(message["id"]) in sent_by_bot
 
         for message in messages:
             if message["author_name"]:
