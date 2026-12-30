@@ -2984,6 +2984,8 @@ class Account:
                     "url": response_url,
                 }
 
+            with self._seller_lots_cache_lock:
+                self._seller_lots_cache = []  # заказ на новый лот ищется уже в новом списке
             return {
                 "success": bool(json_response.get("done", True)),
                 "lot_id": int(lot_id) if lot_id else None,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -64,6 +65,22 @@ def _delivered_message_id(
     return None
 
 
+# История чата, прочитанная при постановке в очередь: первая отправка сразу за ней не читает её второй раз.
+_FRESH_SECONDS = 10.0
+_fresh: dict[int, float] = {}
+
+
+def _remember_fresh(outbox_id: int, read_at: float) -> None:
+    for old in [key for key, at in list(_fresh.items()) if time.monotonic() - at > _FRESH_SECONDS]:
+        _fresh.pop(old, None)
+    _fresh[outbox_id] = read_at
+
+
+def _nothing_sent_yet(item: dict[str, Any]) -> bool:
+    read_at = _fresh.pop(item["id"], None)
+    return item["attempts"] == 1 and read_at is not None and time.monotonic() - read_at <= _FRESH_SECONDS
+
+
 def enqueue_chat_message(
     fp_account: Any,
     account_id: int,
@@ -91,6 +108,7 @@ def enqueue_chat_message(
 
     baseline = None
     history_error = None
+    read_at = time.monotonic()
     try:
         baseline = _latest_message_id(_history(fp_account, str(chat_id)))
     except Exception as error:
@@ -116,6 +134,8 @@ def enqueue_chat_message(
         with _sessions(session_factory)() as session:
             session.add(row)
             session.commit()
+            if baseline is not None:
+                _remember_fresh(int(row.id), read_at)
             return int(row.id)
     except IntegrityError:
         with _sessions(session_factory)() as session:
@@ -260,13 +280,14 @@ def deliver_chat_message(
         return False
 
     try:
-        messages = _history(fp_account, item["chat_id"])
-        delivered_id = _delivered_message_id(
-            fp_account,
-            messages,
-            item["message_text"],
-            int(baseline),
-        )
+        delivered_id = None
+        if not _nothing_sent_yet(item):
+            delivered_id = _delivered_message_id(
+                fp_account,
+                _history(fp_account, item["chat_id"]),
+                item["message_text"],
+                int(baseline),
+            )
         if delivered_id is not None:
             _finish(
                 item["id"],

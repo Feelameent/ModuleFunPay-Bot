@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 DOWNLOAD_TIMEOUT_SEC = 15
 MAX_UPLOAD_FAILURES = 3
+UPLOAD_LIMIT_TEXT = "максимальное количество загрузок"
 
 IMAGE_FIELD = "fields[images]"
 
@@ -74,6 +75,7 @@ class LotImageUploader:
         self._account_id = account_id
         self._ids: dict[str, int | None] = {}
         self._upload_failures = 0
+        self.limited = False  # FunPay больше не принимает картинки, нужно подождать
         self.last_error = ""
 
     def image_id(self, url: str) -> int | None:
@@ -83,7 +85,7 @@ class LotImageUploader:
             return None
         if url in self._ids:
             return self._ids[url]
-        if self._upload_failures >= MAX_UPLOAD_FAILURES:
+        if self.limited or self._upload_failures >= MAX_UPLOAD_FAILURES:
             self.last_error = "FunPay несколько раз не принял картинку — дальше лоты без картинок"
             return None
         proxy = getattr(self._fp, "proxy", None)
@@ -104,6 +106,9 @@ class LotImageUploader:
             except Exception as error:
                 self.last_error = f"FunPay не принял картинку: {error}"
                 logger.warning("[%s] lot image upload failed (try %s): %s", self._account_id, attempt + 1, error)
+                if UPLOAD_LIMIT_TEXT in str(error).lower():
+                    self.limited = True
+                    break
                 if attempt == 0:
                     time.sleep(2)
         if image_id is None or image_id <= 0:

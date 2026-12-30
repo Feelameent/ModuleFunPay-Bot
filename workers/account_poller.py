@@ -23,6 +23,10 @@ BENIGN_DOWN_AFTER_ERRORS = 10
 logger = logging.getLogger("workers.poller")
 
 SAVE_INTERVAL = 10
+POLL_SECONDS = 6.0
+# Пока идёт переписка или заказ, новое ищется чаще.
+TALK_POLL_SECONDS = 2.5
+TALK_SECONDS = 90.0
 SHORT_BREAK = timedelta(minutes=30)
 
 
@@ -55,7 +59,7 @@ async def account_poller_loop(
 ):
     logger.info(f"[{account_id}] Poller запущен для {fp_account.username}")
 
-    runner = Runner(fp_account, poll_delay=6.0)
+    runner = Runner(fp_account, poll_delay=POLL_SECONDS)
 
     def update_manual_action(chat_id=None, chat_name=None):
         try:
@@ -104,6 +108,7 @@ async def account_poller_loop(
     feedback_retry_due_at = 0.0
     feedback_retry_task: asyncio.Task | None = None
     vacation_lot_check_due_at = 0.0
+    talk_until = 0.0
 
     async def run_feedback_retry() -> None:
         try:
@@ -193,6 +198,7 @@ async def account_poller_loop(
                     )
                     save_counter = 0
                     if inserted:
+                        talk_until = time.monotonic() + TALK_SECONDS
                         logger.info(
                             "[%s] Сохранено новых событий в приоритетную очередь: %s",
                             account_id,
@@ -284,7 +290,8 @@ async def account_poller_loop(
                     break
                 continue
 
-            if await sleep_or_stop(stop_event, runner.poll_delay):
+            pause = min(runner.poll_delay, TALK_POLL_SECONDS) if time.monotonic() < talk_until else runner.poll_delay
+            if await sleep_or_stop(stop_event, pause):
                 break
 
         try:

@@ -73,6 +73,17 @@ _ORDER_PLUGIN_EXECUTOR = ThreadPoolExecutor(
 MSK = timezone(timedelta(hours=3))
 
 
+def _lot_id_by_text(fp_account, order_details: dict | None, event) -> int | None:
+    # Страница заказа обычно не называет лот: если он находится по тексту, перечитывать её незачем.
+    if not order_details:
+        return None
+    try:
+        found = fp_account.resolve_order_lot_id({"lot_name": event.lot_name, **order_details})
+    except Exception:
+        return None
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
 def _order_lot_id(order_details: dict | None) -> int | None:
     details = order_details or {}
     candidates = [details.get("lot_id"), details.get("offer_id")]
@@ -534,9 +545,13 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
         except Exception as e:
             logger.warning(f"[{account_id}] Не удалось получить детали заказа #{event.order_id}: {e}")
 
+        lot_id_by_text = None
+        if _order_lot_id(order_details) is None and not (order_details or {}).get("lot_image_fingerprint"):
+            lot_id_by_text = _lot_id_by_text(fp_account, order_details, event)
         if (
             _order_lot_id(order_details) is None
             and not (order_details or {}).get("lot_image_fingerprint")
+            and lot_id_by_text is None
         ):
             for retry in range(2):
                 time.sleep(0.4 * (retry + 1))
@@ -602,7 +617,7 @@ def handle_new_order(bot, account_id: int, user_id: int, fp_account: Account, ev
             try:
                 identity_details = dict(order_details or {})
                 identity_details.setdefault("lot_name", event.lot_name)
-                catalog_lot_id = fp_account.resolve_order_lot_id(identity_details)
+                catalog_lot_id = lot_id_by_text or fp_account.resolve_order_lot_id(identity_details)
                 resolved_lot_id = (
                     catalog_lot_id
                     if isinstance(catalog_lot_id, int) and not isinstance(catalog_lot_id, bool)
