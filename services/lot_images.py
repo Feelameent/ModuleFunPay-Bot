@@ -59,6 +59,8 @@ def download_png(url: str, *, proxies: dict | None = None, timeout: int = DOWNLO
             source.seek(0)
             rendered = io.BytesIO()
             source.convert("RGBA").save(rendered, format="PNG")
+    except Image.DecompressionBombError as error:
+        raise ValueError("картинка слишком большая") from error
     except (UnidentifiedImageError, OSError) as error:
         raise ValueError("файл не является картинкой") from error
     rendered.seek(0)

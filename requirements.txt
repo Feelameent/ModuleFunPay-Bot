@@ -44,7 +44,7 @@ groq>=1.0.0
 sentry-sdk==2.71.0
 
 # Security pins for transitive dependencies
-pillow==12.3.0
+pillow==13.0.0
 anyio==4.14.2
 certifi==2026.10.19
 idna==3.15
