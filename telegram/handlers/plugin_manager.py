@@ -28,6 +28,7 @@ REMOVE = f"{PREFIX}:del:"
 REMOVE_YES = f"{PREFIX}:del_yes:"
 CHECK = f"{PREFIX}:check"
 PLUGINS_LIST = "plg:list"
+SEP = "━━━━━━━━━━━━━"
 
 
 _RESTARTS = "Бот перезапускается. Через минуту всё будет в разделе «Мои плагины»."
@@ -58,7 +59,7 @@ async def _edit(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup
 
 def _add_text(error: str | None = None) -> str:
     text = (
-        "➕ <b>Добавить плагин</b>\n\n"
+        f"➕ <b>Добавить плагин</b>\n{SEP}\n"
         "Пришлите загрузчик, который скачали на сайте в разделе «Мои плагины».\n"
         "Это делается один раз: дальше покупки и обновления придут сами."
     )
@@ -152,11 +153,11 @@ async def show_installed(callback: CallbackQuery) -> None:
     if not await _owner(callback):
         return
     errors = registry.load_errors()
-    rows = [
-        [_btn(f"🧩 {plugin.name} {plugin.version}", f"{CARD}{plugin.slug}",
-              "danger" if plugin.slug in errors else None)]
+    buttons = [
+        _btn(f"🧩 {plugin.name} {plugin.version}", f"{CARD}{plugin.slug}", "danger" if plugin.slug in errors else "primary")
         for plugin in installer.installed()
     ]
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     text = "🗂 <b>Установленные плагины</b>"
     if not rows:
         text += "\n\nПлагинов пока нет."

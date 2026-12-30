@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -96,6 +96,22 @@ class Assistant:
 
 
 @dataclass(frozen=True)
+class BuyerCommand:
+    key: str
+    command: str
+    active: bool  # the plugin and the command are switched on, so the buyer gets an answer
+    one_order: bool = True  # it is about one order; False: a list or help, no order number is needed
+
+
+@dataclass(frozen=True)
+class CommandRoute:
+    """Who answers a command of a buyer."""
+
+    skip: frozenset[str] = frozenset()  # plugins that must not see it
+    ask: str = ""  # the question to the buyer: which of the orders is meant
+
+
+@dataclass(frozen=True)
 class PluginSpec:
     icon: str
     menu_callback: str
@@ -115,6 +131,9 @@ class PluginSpec:
     on_priority_message: Callable[..., bool] | None = None
     on_message: Callable[..., bool] | None = None
     assistant: Assistant | None = None
+    buyer_commands: Callable[[Any, int], Iterable[BuyerCommand]] | None = None  # (session, account_id)
+    # (session, account_id, buyer, chat_id, key) -> order_pick.Candidate: the buyer's orders this command fits
+    command_orders: Callable[[Any, int, str, Any, str], Iterable[Any]] | None = None
 
     on_refund: Callable[[RefundedOrder], bool | None] | None = None
     on_review: Callable[[Review], Any] | None = None

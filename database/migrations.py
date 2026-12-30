@@ -49,9 +49,19 @@ def _worker_polled_at(connection: Connection) -> None:
         connection.execute(text(f"ALTER TABLE worker_states ADD COLUMN polled_at {kind}"))
 
 
+def _russian_status_command(connection: Connection) -> None:
+    """The standard «!status» becomes «!статус»: AutoSteamSMM has the English one."""
+    connection.execute(text(
+        "UPDATE account_settings SET status_command = '!статус' "
+        "WHERE LOWER(TRIM(status_command)) IN ('!status', 'status') AND account_id NOT IN ("
+        "SELECT account_id FROM chat_commands WHERE TRIM(command) IN ('!статус', 'статус', '!Статус', 'Статус'))"
+    ))
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(169, "allow_unknown_columns", _allow_unknown_columns),
     Migration(170, "worker_polled_at", _worker_polled_at),
+    Migration(171, "russian_status_command", _russian_status_command),
 )
 
 

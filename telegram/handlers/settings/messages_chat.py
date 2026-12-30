@@ -19,7 +19,7 @@ from database.models import (
 )
 from services.account_service import AccountService
 from services.settings_service import SettingsService
-from services.status_service import status_command_for
+from services.buyer_commands import check_command, command_text
 from telegram.keyboards.settings_messages_kb import MessagesKeyboards
 from telegram.handlers.settings.ui import (
     settings_error,
@@ -68,7 +68,7 @@ async def _reset_standard_message_template(
 
 
 def _normalize_command_name(value: str) -> str:
-    return " ".join(value.strip().split())
+    return command_text(value)
 
 
 def _command_name_error(value: str) -> str | None:
@@ -192,7 +192,7 @@ def _rule_detail_content(rule) -> str:
 
 def _command_detail_content(command) -> str:
     text = (
-        f"📝 Команда: <code>{_escape(command.command)}</code>\n\n"
+        f"📝 Команда: <code>{_escape(command_text(command.command))}</code>\n\n"
         f"<blockquote>Ответ:\n<code>{_escape(command.response_text)}</code>"
     )
     if command.image_id:
@@ -2071,22 +2071,8 @@ async def _process_cmd_name(message: Message, bot: Bot, state: FSMContext):
     if command_error:
         await message.answer(settings_error("Команда не сохранена", command_error))
         return
-    settings = await SettingsService.get_or_create_settings(account_id)
-    if cmd_name.lower() == status_command_for(settings):
-        await message.answer(
-            settings_error(
-                "Команда не сохранена",
-                "Эта команда используется статусом продавца.",
-            )
-        )
-        return
-    if await _duplicate_named_entry(
-        ChatCommand,
-        account_id,
-        ChatCommand.command,
-        cmd_name,
-    ):
-        await message.answer("Такая команда уже существует.")
+    if taken := await check_command(account_id, cmd_name, "chat:new"):
+        await message.answer(f"❌ {taken}")
         return
 
     try:
@@ -2231,23 +2217,8 @@ async def _process_edit_cmd_name(message: Message, bot: Bot, state: FSMContext):
     if command_error:
         await message.answer(settings_error("Команда не сохранена", command_error))
         return
-    settings = await SettingsService.get_or_create_settings(account_id)
-    if command.lower() == status_command_for(settings):
-        await message.answer(
-            settings_error(
-                "Команда не сохранена",
-                "Эта команда используется статусом продавца.",
-            )
-        )
-        return
-    if await _duplicate_named_entry(
-        ChatCommand,
-        account_id,
-        ChatCommand.command,
-        command,
-        exclude_id=cmd_id,
-    ):
-        await message.answer("Такая команда уже существует.")
+    if taken := await check_command(account_id, command, f"chat:{cmd_id}"):
+        await message.answer(f"❌ {taken}")
         return
     try:
         await SettingsService.update_chat_command_name(cmd_id, command)

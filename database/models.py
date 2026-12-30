@@ -285,7 +285,7 @@ class AccountSettings(Base):
     status_set_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     status_quick_list: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status_in_welcome: Mapped[bool] = mapped_column(Boolean, default=False)
-    status_command: Mapped[str] = mapped_column(String(64), default="!status")
+    status_command: Mapped[str] = mapped_column(String(64), default="!статус")
     status_schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     status_schedule_start: Mapped[str] = mapped_column(String(5), default="09:00")
     status_schedule_end: Mapped[str] = mapped_column(String(5), default="18:00")

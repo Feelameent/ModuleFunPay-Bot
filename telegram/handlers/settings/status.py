@@ -7,6 +7,7 @@ from aiogram.types import Message, CallbackQuery, LinkPreviewOptions
 from aiogram.fsm.context import FSMContext
 
 from services.account_service import AccountService
+from services.buyer_commands import check_command, command_text
 from services.settings_service import SettingsService
 from services.status_service import (
     StatusService,
@@ -446,7 +447,7 @@ async def _handle_text(message: Message, bot: Bot, state: FSMContext):
         return
 
     if current_state == StatusSG.waiting_status_command.state:
-        command = " ".join(text.split())
+        command = command_text(text)
         if not command or len(command) > 64:
             if prompt_msg_id:
                 await bot.edit_message_text(
@@ -456,15 +457,10 @@ async def _handle_text(message: Message, bot: Bot, state: FSMContext):
                     reply_markup=StatusKeyboards.cancel_input(account_id, s=s),
                 )
             return
-        commands = await SettingsService.get_chat_commands(account_id)
-        normalized_command = " ".join(command.lower().split())
-        if any(
-            " ".join((item.command or "").lower().split()) == normalized_command
-            for item in commands
-        ):
+        if taken := await check_command(account_id, command, "status"):
             if prompt_msg_id:
                 await bot.edit_message_text(
-                    settings_text("❌ Такая команда уже есть в разделе «Мои команды»."),
+                    settings_text(f"❌ {taken}"),
                     chat_id=message.chat.id,
                     message_id=prompt_msg_id,
                     reply_markup=StatusKeyboards.cancel_input(account_id, s=s),

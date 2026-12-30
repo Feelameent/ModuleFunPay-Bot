@@ -29,7 +29,7 @@ from database.default_messages import (
     template_has_item,
 )
 from services.encryption_service import get_encryption_service
-from services.buyer_commands import normalize_buyer_command
+from services.buyer_commands import command_text, is_only_command
 from services.review_details import amount_text, order_date
 from services.status_service import (
     latest_status_change_at,
@@ -1201,6 +1201,15 @@ def _trigger_balance_check(bot, account_id: int, user_id: int, fp_account: Accou
     t.start()
 
 
+def _own_command(session, account_id: int, settings, text: str | None) -> ChatCommand | None:
+    """The seller's own command («Мои команды»), only when the message is the command and nothing else."""
+    if not settings.chat_commands_enabled:
+        return None
+    rows = session.query(ChatCommand).filter_by(account_id=account_id, is_active=True).all()
+    fitting = [row for row in rows if is_only_command(text, row.command)]
+    return max(fitting, key=lambda row: (len(command_text(row.command)), -int(row.id or 0)), default=None)
+
+
 def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, event: NewMessageEvent, skip_auto_responses: bool = False):
     logger.debug(f"[{account_id}] Новое сообщение от {event.chat_name}: {event.text[:50]}")
 
@@ -1270,12 +1279,24 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
             notify_message_text = f"[{_STAFF_LABELS.get(staff_kind, 'FunPay')}] {event.text or ''}".strip()
 
         plugins_paused = vacation_automations_paused or plugins_silent
+        own_command = _own_command(session, account_id, settings, event.text)
+        own_status = settings.status_enabled and is_only_command(event.text, status_command_for(settings))
+        route = plugin_events.CommandRoute()
+        if not plugins_paused and not skip_auto_responses:
+            route = plugin_events.command_route(
+                session, account_id, event.text, event.chat_name, event.chat_id, bool(own_command or own_status))
+        if route.ask:
+            try:
+                fp_account.send_message(event.chat_id, route.ask, is_bot=True)
+            except Exception as error:
+                logger.warning("[%s] Вопрос о номере заказа не отправлен: %s", account_id, type(error).__name__)
+            return
         if not plugins_paused and not skip_auto_responses and event.text:
-            if plugin_events.priority_message(bot, account_id, user_id, fp_account, event):
+            if plugin_events.priority_message(bot, account_id, user_id, fp_account, event, route):
                 return
 
         if not plugins_paused and not skip_auto_responses:
-            if plugin_events.message(bot, account_id, user_id, fp_account, event):
+            if plugin_events.message(bot, account_id, user_id, fp_account, event, route):
                 return
 
         if (not skip_auto_responses
@@ -1441,43 +1462,7 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
             return
 
         normalized_text = " ".join(text.lower().split())
-        normalized_command_text = normalize_buyer_command(text)
-        status_command = normalize_buyer_command(status_command_for(settings))
-        active_commands = (
-            session.query(ChatCommand)
-            .filter_by(account_id=account_id, is_active=True)
-            .all()
-            if settings.chat_commands_enabled
-            else []
-        )
-        matched_command = next(
-            (
-                command
-                for command in sorted(
-                    active_commands,
-                    key=lambda item: (
-                        -len(
-                            " ".join(
-                                (item.command or "").lower().split()
-                            )
-                        ),
-                        int(item.id or 0),
-                    ),
-                )
-                if normalized_command_text
-                == normalize_buyer_command(command.command)
-                or normalized_command_text.startswith(
-                    normalize_buyer_command(command.command) + " "
-                )
-            ),
-            None,
-        )
-        if (
-            matched_command is not None
-            and normalize_buyer_command(matched_command.command)
-            == status_command
-        ):
-            matched_command = None
+        matched_command = None if own_status else own_command
 
         active_rules = (
             session.query(AutoResponderRule)
@@ -1509,7 +1494,7 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
             or matched_rule
             or (
                 settings.status_enabled
-                and normalized_command_text == status_command
+                and own_status
             )
             or (assistant and assistant.enabled)
         )
@@ -1518,7 +1503,7 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
             matched_command is not None
             or (
                 settings.status_enabled
-                and normalized_command_text == status_command
+                and own_status
             )
         )
         assistant_answers = bool(assistant and assistant.enabled and assistant.answers and text and text.strip())
@@ -1674,7 +1659,7 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
 
         if matched_command is not None:
             cmd_text = " ".join(
-                (matched_command.command or "").lower().split()
+                command_text(matched_command.command).lower().split()
             )
             for cmd in (matched_command,):
                 if cmd is matched_command:
@@ -1731,7 +1716,7 @@ def handle_new_message(bot, account_id: int, user_id: int, fp_account: Account, 
 
                     return
 
-        if settings.status_enabled and normalized_command_text == status_command:
+        if settings.status_enabled and own_status:
             from database.models import WorkerState
 
             state = session.query(WorkerState).filter_by(account_id=account_id).first()

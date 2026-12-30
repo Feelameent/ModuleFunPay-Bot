@@ -6,16 +6,17 @@ from typing import Optional
 from sqlalchemy import select
 from database.models import AccountSettings, WorkerState
 from database.session import get_session, get_session_sync
+from services.buyer_commands import command_text
 from services.timezone_defaults import timezone_for_settings
 
 
-STATUS_CHAT_COMMAND = "!status"
+STATUS_CHAT_COMMAND = "!статус"
 logger = logging.getLogger("services.status")
 
 
 def status_command_for(settings: AccountSettings) -> str:
     value = getattr(settings, "status_command", None) or STATUS_CHAT_COMMAND
-    return " ".join(value.strip().lower().split()) or STATUS_CHAT_COMMAND
+    return command_text(value).lower() or STATUS_CHAT_COMMAND
 
 
 def _parse_clock(value: str | None, fallback: time) -> time:

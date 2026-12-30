@@ -2,6 +2,7 @@ from telegram.keyboards.ui import finalize_settings_markup
 
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from services.buyer_commands import command_text
 from telegram.locales import ru as _ru
 from telegram.instructions import with_instruction
 
@@ -425,7 +426,7 @@ class MessagesKeyboards:
         builder = InlineKeyboardBuilder()
         for cmd in commands:
             builder.button(
-                text=f"📝 {cmd.command}",
+                text=f"📝 {command_text(cmd.command)}",
                 callback_data=f"{MessagesKeyboards.PREFIX_CC}:cmd:{account_id}:{cmd.id}",
                 style="success" if cmd.is_active else "danger",
             )

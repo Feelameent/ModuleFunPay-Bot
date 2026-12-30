@@ -5,6 +5,7 @@ import importlib.abc
 import importlib.util
 import logging
 import os
+import re
 import sys
 import threading
 import types
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from plugin_platform.manifest import PluginError, PluginManifest
-from plugin_platform.spec import AssistantChat, NewOrder, PluginSpec, RefundedOrder, Review
+from plugin_platform.spec import AssistantChat, BuyerCommand, CommandRoute, NewOrder, PluginSpec, RefundedOrder, Review
 
 logger = logging.getLogger("plugin_platform.registry")
 
@@ -264,10 +265,68 @@ def after_new_order(bot, account_id, user_id, fp_account, event, chat_id, *, sel
             _failed(plugin, "after_new_order", account_id)
 
 
-def _first_handler(hook: str, account_id: int, *args: Any) -> bool:
+def buyer_commands(session, account_id: int) -> list[tuple[LoadedPlugin, BuyerCommand]]:
+    found: list[tuple[LoadedPlugin, BuyerCommand]] = []
+    for plugin in plugins():
+        if plugin.spec.buyer_commands is None:
+            continue
+        try:
+            found.extend((plugin, item) for item in list(plugin.spec.buyer_commands(session, account_id)))
+        except Exception:
+            _failed(plugin, "buyer_commands", account_id)
+    return found
+
+
+def command_route(session, account_id: int, text: str | None, buyer: str | None, chat_id,
+                  core_answers: bool) -> CommandRoute:
+    """A command belongs to those who have it.
+
+    The standard commands differ and a repeat is refused, but the same word may have been saved earlier: then it goes to the plugin where the buyer
+    has an order it fits, and to the bot's own command when there are none. Orders in several plugins: the named number
+    decides, without it the buyer is asked for the number.
+    """
+    if not (text or "").lstrip().startswith("!"):
+        return CommandRoute()
+    from services.buyer_commands import match_buyer_command
+    from services.order_pick import choices_text
+
+    owners: dict[str, tuple[LoadedPlugin, BuyerCommand]] = {}
+    rest = ""
+    for plugin, item in buyer_commands(session, account_id):
+        matched, tail = match_buyer_command(text, item.command)
+        if matched and item.active and plugin.slug not in owners:
+            owners[plugin.slug], rest = (plugin, item), tail
+    if not owners and not core_answers:
+        return CommandRoute()
+    ask = ""
+    if len(owners) + core_answers > 1:
+        orders: dict[str, list] = {}
+        for slug, (plugin, item) in owners.items():
+            try:
+                orders[slug] = list(plugin.spec.command_orders(session, account_id, buyer or "", chat_id, item.key)) \
+                    if plugin.spec.command_orders else []
+            except Exception:
+                _failed(plugin, "command_orders", account_id)
+        words = {word.upper() for word in re.findall(r"[A-Za-z0-9]+", rest)}
+        named = [slug for slug, found in orders.items() if any(str(c.order_id).upper() in words for c in found)]
+        mine = named or [slug for slug, found in orders.items() if found]
+        if mine or core_answers:
+            owners = {slug: owners[slug] for slug in mine}
+        if len(mine) > 1:
+            if any(owners[slug][1].one_order for slug in mine):
+                choices = [candidate for slug in mine for candidate in orders[slug][:8]]
+                ask = choices_text(choices, owners[mine[0]][1].command, limit=16)
+            else:
+                owners = {mine[0]: owners[mine[0]]}
+    return CommandRoute(frozenset(
+        plugin.slug for plugin in plugins() if plugin.spec.buyer_commands is not None and plugin.slug not in owners
+    ), ask)
+
+
+def _first_handler(hook: str, account_id: int, *args: Any, route: CommandRoute = CommandRoute()) -> bool:
     for plugin in plugins():
         function = getattr(plugin.spec, hook)
-        if function is None:
+        if function is None or plugin.slug in route.skip:
             continue
         try:
             if function(*args):
@@ -277,12 +336,12 @@ def _first_handler(hook: str, account_id: int, *args: Any) -> bool:
     return False
 
 
-def priority_message(bot, account_id, user_id, fp_account, event) -> bool:
-    return _first_handler("on_priority_message", account_id, bot, account_id, user_id, fp_account, event)
+def priority_message(bot, account_id, user_id, fp_account, event, route: CommandRoute = CommandRoute()) -> bool:
+    return _first_handler("on_priority_message", account_id, bot, account_id, user_id, fp_account, event, route=route)
 
 
-def message(bot, account_id, user_id, fp_account, event) -> bool:
-    return _first_handler("on_message", account_id, bot, account_id, user_id, fp_account, event)
+def message(bot, account_id, user_id, fp_account, event, route: CommandRoute = CommandRoute()) -> bool:
+    return _first_handler("on_message", account_id, bot, account_id, user_id, fp_account, event, route=route)
 
 
 def refund(order: RefundedOrder) -> bool:
