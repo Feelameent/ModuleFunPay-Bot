@@ -24,6 +24,7 @@ from services.settings_transfer import (
     parse_import_bytes,
     preview_import,
 )
+from services import lot_import_report
 from telegram.keyboards.settings_import_export_kb import ImportExportKeyboards
 from telegram.handlers.settings.ui import (
     settings_error,
@@ -1078,6 +1079,7 @@ async def _process_import_lots(
         skipped = 0
         errors = 0
         processed = 0
+        failed: list[dict] = []
 
         for lot_data in content:
             processed += 1
@@ -1093,6 +1095,7 @@ async def _process_import_lots(
                 error_msg = result.get("error", "Unknown error")
                 logger.warning(f"Failed to create lot: {error_msg}")
                 errors += 1
+                lot_import_report.add_error(failed, processed, lot_data, result)
 
             if processed % 3 == 0 or processed == total:
                 try:
@@ -1132,6 +1135,10 @@ async def _process_import_lots(
         message_id=progress_message_id,
         reply_markup=ImportExportKeyboards.import_lots_result(account_id, s=s),
     )
+    try:
+        await lot_import_report.send(message, total, failed)
+    except Exception:
+        logger.exception("Import lots error report was not sent")
     return errors == 0 and skipped == 0
 
 

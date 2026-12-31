@@ -33,6 +33,7 @@ from funpay_api.exceptions import (
     RequestCancelled,
 )
 from services import bot_images
+from services.lot_import_report import field_errors
 from services.funpay_message_limits import (
     FUNPAY_MESSAGE_MAX_CHARS,
     funpay_text_problem,
@@ -2071,7 +2072,9 @@ class Account:
         # Сверяем с формой на сайте, а не с кэшем.
         if active is None and amount is None and image_ids is None and not text_fields and not field_overrides:
             try:
-                if abs(float(str(fields.get("price", "")).replace(",", ".")) - float(price)) < 0.005:
+                # Дешевле рубля FunPay хранит цену с точностью до 0.001 ₽.
+                same = 0.005 if float(price) >= 1 else 0.0005
+                if abs(float(str(fields.get("price", "")).replace(",", ".")) - float(price)) < same:
                     return True
             except (TypeError, ValueError):
                 pass
@@ -3078,16 +3081,23 @@ class Account:
             logger.debug(f"Lot creation JSON response: {json_response}")
 
             if json_response.get("error"):
-                logger.error(f"FunPay returned error: {json_response.get('error')}")
+                refused = field_errors(json_response)
+                logger.error(f"FunPay returned error: {json_response.get('error')} {refused}")
                 return {
                     "success": False,
                     "lot_id": None,
-                    "error": json_response.get("error")
+                    "error": json_response.get("error"),
+                    "field_errors": refused,
                 }
 
             if json_response.get("done") is False:
                 logger.error(f"FunPay rejected the lot: {json_response.get('errors')}")
-                return {"success": False, "lot_id": None, "error": "FunPay отклонил сохранение лота"}
+                return {
+                    "success": False,
+                    "lot_id": None,
+                    "error": "FunPay отклонил сохранение лота",
+                    "field_errors": field_errors(json_response),
+                }
 
             lot_id = json_response.get("id") or json_response.get("offer_id")
 
