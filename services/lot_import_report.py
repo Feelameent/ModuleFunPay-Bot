@@ -40,6 +40,7 @@ def add_error(errors: list[dict], number: int, lot: dict, result: dict) -> None:
         "price": fields.get("price") or lot.get("price") or "—",
         "reason": " ".join(str(result.get("error") or "").split())[:400] or "неизвестная ошибка",
         "fields": result.get("field_errors") or [],
+        "options": result.get("field_options") or {},
     })
 
 
@@ -65,6 +66,7 @@ def build_file(total: int, errors: list[dict], lang: str = "ru") -> bytes:
             "   " + translate(f"Категория: https://funpay.com/lots/{item['node']}/", lang),
             "   " + translate(f"Цена: {item['price']} ₽", lang),
             *("   " + translate(f"Причина: {translate(reason, lang)}", lang) for reason in _reasons(item)),
+            *("   " + translate(f"Можно выбрать ({label}): {', '.join(options)}", lang) for label, options in item["options"].items()),
         ])
     return ("\ufeff" + "\n".join(lines) + "\n").encode("utf-8")
 

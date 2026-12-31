@@ -1926,6 +1926,10 @@ CATALOG: dict[str, str] = {
     "Такая команда уже есть в разделе «Мои команды». Напишите другую.": "This command already exists in “My commands”. Send another one.",
     "Такая команда уже есть: {0}. Напишите другую.": "This command already exists: {0}. Send another one.",
     'ОШИБКИ ИМПОРТА ЛОТОВ': 'LOT IMPORT ERRORS',
+    'Неверно заполнены поля раздела': 'Section fields are filled in incorrectly',
+    'Нет варианта «{0}»': 'No such option: “{0}”',
+    'Поле не заполнено': 'The field is empty',
+    'Можно выбрать ({0}): {1}': 'Available options ({0}): {1}',
     'Не создано: {0} из {1}': 'Not created: {0} of {1}',
     '📄 <b>Ошибки импорта: {0} из {1}</b>': '📄 <b>Import errors: {0} of {1}</b>',
     'Категория: https://funpay.com/lots/{0}/': 'Category: https://funpay.com/lots/{0}/',
@@ -1940,6 +1944,4 @@ CATALOG: dict[str, str] = {
     'Тип': 'Type',
     'Количество в наличии': 'Quantity in stock',
     'Товары автовыдачи': 'Auto-delivery items',
-    'Лот не найден на FunPay': 'Lot not found on FunPay',
-    'Название лота не совпало, описание не изменено': 'The lot title did not match, the description was not changed',
 }

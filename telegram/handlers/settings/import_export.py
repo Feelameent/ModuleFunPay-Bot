@@ -24,7 +24,7 @@ from services.settings_transfer import (
     parse_import_bytes,
     preview_import,
 )
-from services import lot_import_report, lot_text_update
+from services import lot_import_check, lot_import_report
 from telegram.keyboards.settings_import_export_kb import ImportExportKeyboards
 from telegram.handlers.settings.ui import (
     settings_error,
@@ -346,12 +346,13 @@ async def _do_export_lots(callback: CallbackQuery, bot: Bot, state: FSMContext):
     last_shown = -1
     for processed, lot_id in enumerate(lot_ids, start=1):
         try:
-            lot_fields = await asyncio.to_thread(fp_account.get_lot_fields, lot_id)
+            lot_fields = await asyncio.to_thread(fp_account.get_lot_fields, lot_id, with_form=True)
         except Exception as error:
             errors += 1
             logger.warning("Lot export: lot %s skipped: %s", lot_id, type(error).__name__)
             lot_fields = None
         if lot_fields:
+            lot_fields = lot_import_check.describe(lot_fields)
             if not include_secrets and "secrets" in lot_fields:
                 lot_fields["secrets"] = None
                 if "fields" in lot_fields and "fields[secrets]" in lot_fields["fields"]:
@@ -1074,6 +1075,7 @@ async def _process_import_lots(
 
         fp_account = Account(golden_key=golden_key, proxy=proxy)
         await asyncio.to_thread(fp_account.get)
+        checker = lot_import_check.ImportChecker(fp_account)
 
         created = 0
         skipped = 0
@@ -1084,13 +1086,10 @@ async def _process_import_lots(
         for lot_data in content:
             processed += 1
 
-            if lot_data.get(lot_text_update.KEY):
-                result = await asyncio.to_thread(lot_text_update.update_description, fp_account, lot_data)
-            else:
-                result = await asyncio.to_thread(
-                    fp_account.create_lot,
-                    lot_data,
-                )
+            result = await asyncio.to_thread(
+                checker.create,
+                lot_data,
+            )
 
             if result.get("success"):
                 created += 1

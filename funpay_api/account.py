@@ -2783,7 +2783,7 @@ class Account:
             logger.error(f"Error extracting user ID from {username}: {e}")
             return None
 
-    def get_lot_fields(self, lot_id: int, *, raise_errors: bool = False) -> dict | None:
+    def get_lot_fields(self, lot_id: int, *, raise_errors: bool = False, with_form: bool = False) -> dict | None:
         if not self.is_initiated:
             raise RequestError("Аккаунт не инициализирован.")
 
@@ -2810,6 +2810,8 @@ class Account:
             for inp in parser.find_all("input"):
                 name = inp.get("name")
                 if name and name not in ("offer", "game_id", "node_id", "location"):
+                    if str(inp.get("type") or "").lower() == "radio" and not inp.has_attr("checked"):
+                        continue
                     value = inp.get("value", "")
                     fields[name] = value
 
@@ -2841,7 +2843,7 @@ class Account:
 
             secrets = fields.get("fields[secrets]")
 
-            return {
+            lot = {
                 "lot_id": lot_id,
                 "offer_id": offer_id,
                 "game_id": game_id,
@@ -2851,6 +2853,9 @@ class Account:
                 "active": active,
                 "secrets": secrets,
             }
+            if with_form:
+                lot["form"] = self._parse_offer_form(parser, node_id)
+            return lot
 
         except Exception as e:
             logger.error(f"Ошибка получения полей лота {lot_id}: {e}")
@@ -3408,6 +3413,131 @@ class Account:
             return None
         return commission_coefficient_from_calc(data, base)
 
+    def _parse_offer_form(self, parser, node_id: int) -> dict:
+        base_fields = {}
+        form_el = parser.find("form", class_="form-offer-editor")
+        if not form_el:
+            form_el = parser.find("form", action=lambda x: x and "offerSave" in x)
+        if not form_el:
+            form_el = parser
+
+        for inp in form_el.find_all("input"):
+            name = inp.get("name")
+            if not name:
+                continue
+            inp_type = inp.get("type", "text").lower()
+            if inp_type == "file":
+                continue
+            if inp_type in {"checkbox", "radio"}:
+                if inp.has_attr("checked"):
+                    base_fields[name] = inp.get("value") or "on"
+                continue
+            base_fields[name] = inp.get("value", "")
+
+        for ta in form_el.find_all("textarea"):
+            name = ta.get("name")
+            if name:
+                base_fields[name] = ta.text or ""
+
+        for sel in form_el.find_all("select"):
+            name = sel.get("name")
+            if not name:
+                continue
+            selected = sel.find("option", selected=True)
+            if selected:
+                base_fields[name] = selected.get("value", "")
+            else:
+                base_fields[name] = ""
+
+        game_id = 0
+        try:
+            game_id = int(base_fields.get("game_id", 0))
+        except (ValueError, TypeError):
+            pass
+
+        lot_fields_div = parser.find("div", class_="lot-fields")
+        field_defs = {}
+        if lot_fields_div and lot_fields_div.get("data-fields"):
+            try:
+                for item in json.loads(lot_fields_div["data-fields"]):
+                    if isinstance(item, dict) and item.get("id") is not None:
+                        field_defs[str(item["id"])] = item
+            except (TypeError, ValueError, json.JSONDecodeError):
+                logger.warning("Form node %s contains invalid data-fields JSON", node_id)
+
+        def _control_meta(element, control_type: str) -> dict:
+            parent = element.find_parent("div", class_="lot-field")
+            field_id = str(parent.get("data-id") or "") if parent else ""
+            definition = field_defs.get(field_id, {})
+            required = bool(
+                element.has_attr("required")
+                or (parent and str(parent.get("data-required") or "").lower() in {"1", "true", "required"})
+                or definition.get("required")
+            )
+            return {
+                "label": self._find_field_label(parser, element),
+                "type": control_type,
+                "field_id": field_id,
+                "required": required,
+                "conditions": list(definition.get("conditions") or []),
+            }
+
+        selects = {}
+        for sel in form_el.find_all("select"):
+            name = sel.get("name")
+            if not name:
+                continue
+            options = []
+            for opt in sel.find_all("option"):
+                val = opt.get("value", "")
+                if val == "":
+                    continue
+                options.append({
+                    "value": val,
+                    "text": opt.get_text(strip=True),
+                })
+            selects[name] = _control_meta(sel, "select")
+            selects[name]["options"] = options
+
+        controls = {}
+        for element in form_el.find_all(["input", "textarea"]):
+            name = element.get("name")
+            if not name:
+                continue
+            control_type = (
+                "textarea" if element.name == "textarea"
+                else str(element.get("type") or "text").lower()
+            )
+            if control_type in {"hidden", "submit", "button", "file"}:
+                continue
+            meta = controls.setdefault(name, _control_meta(element, control_type))
+            if control_type in {"radio", "checkbox"}:
+                meta["type"] = control_type
+                meta.setdefault("options", []).append({
+                    "value": element.get("value") or "on",
+                    "text": self._find_field_label(parser, element),
+                })
+
+        has_amount = "amount" in base_fields
+        # FunPay answers 200 with "В этом разделе могут торговать только продавцы, прошедшие…".
+        access_denied = "price" not in base_fields and "могут торговать только" in " ".join(
+            parser.get_text(" ").split()
+        )
+
+        logger.debug(f"Form node {node_id}: {len(base_fields)} fields, "
+                     f"selects={list(selects.keys())}, has_amount={has_amount}")
+
+        return {
+            "game_id": game_id,
+            "node_id": node_id,
+            "base_fields": base_fields,
+            "selects": selects,
+            "controls": controls,
+            "field_defs": list(field_defs.values()),
+            "has_amount": has_amount,
+            "access_denied": access_denied,
+        }
+
     def get_node_form_options(self, node_id: int) -> dict | None:
         try:
             response = self.method("get", f"lots/offerEdit?node={node_id}", raise_not_200=False)
@@ -3415,132 +3545,8 @@ class Account:
                 logger.error(f"Ошибка загрузки формы node {node_id}: HTTP {response.status_code}")
                 return None
 
-            html = response.content.decode()
-            parser = BeautifulSoup(html, "lxml")
-
-            base_fields = {}
-            form_el = parser.find("form", class_="form-offer-editor")
-            if not form_el:
-                form_el = parser.find("form", action=lambda x: x and "offerSave" in x)
-            if not form_el:
-                form_el = parser
-
-            for inp in form_el.find_all("input"):
-                name = inp.get("name")
-                if not name:
-                    continue
-                inp_type = inp.get("type", "text").lower()
-                if inp_type == "file":
-                    continue
-                if inp_type in {"checkbox", "radio"}:
-                    if inp.has_attr("checked"):
-                        base_fields[name] = inp.get("value") or "on"
-                    continue
-                base_fields[name] = inp.get("value", "")
-
-            for ta in form_el.find_all("textarea"):
-                name = ta.get("name")
-                if name:
-                    base_fields[name] = ta.text or ""
-
-            for sel in form_el.find_all("select"):
-                name = sel.get("name")
-                if not name:
-                    continue
-                selected = sel.find("option", selected=True)
-                if selected:
-                    base_fields[name] = selected.get("value", "")
-                else:
-                    base_fields[name] = ""
-
-            game_id = 0
-            try:
-                game_id = int(base_fields.get("game_id", 0))
-            except (ValueError, TypeError):
-                pass
-
-            lot_fields_div = parser.find("div", class_="lot-fields")
-            field_defs = {}
-            if lot_fields_div and lot_fields_div.get("data-fields"):
-                try:
-                    for item in json.loads(lot_fields_div["data-fields"]):
-                        if isinstance(item, dict) and item.get("id") is not None:
-                            field_defs[str(item["id"])] = item
-                except (TypeError, ValueError, json.JSONDecodeError):
-                    logger.warning("Form node %s contains invalid data-fields JSON", node_id)
-
-            def _control_meta(element, control_type: str) -> dict:
-                parent = element.find_parent("div", class_="lot-field")
-                field_id = str(parent.get("data-id") or "") if parent else ""
-                definition = field_defs.get(field_id, {})
-                required = bool(
-                    element.has_attr("required")
-                    or (parent and str(parent.get("data-required") or "").lower() in {"1", "true", "required"})
-                    or definition.get("required")
-                )
-                return {
-                    "label": self._find_field_label(parser, element),
-                    "type": control_type,
-                    "field_id": field_id,
-                    "required": required,
-                    "conditions": list(definition.get("conditions") or []),
-                }
-
-            selects = {}
-            for sel in form_el.find_all("select"):
-                name = sel.get("name")
-                if not name:
-                    continue
-                options = []
-                for opt in sel.find_all("option"):
-                    val = opt.get("value", "")
-                    if val == "":
-                        continue
-                    options.append({
-                        "value": val,
-                        "text": opt.get_text(strip=True),
-                    })
-                selects[name] = _control_meta(sel, "select")
-                selects[name]["options"] = options
-
-            controls = {}
-            for element in form_el.find_all(["input", "textarea"]):
-                name = element.get("name")
-                if not name:
-                    continue
-                control_type = (
-                    "textarea" if element.name == "textarea"
-                    else str(element.get("type") or "text").lower()
-                )
-                if control_type in {"hidden", "submit", "button", "file"}:
-                    continue
-                meta = controls.setdefault(name, _control_meta(element, control_type))
-                if control_type in {"radio", "checkbox"}:
-                    meta["type"] = control_type
-                    meta.setdefault("options", []).append({
-                        "value": element.get("value") or "on",
-                        "text": self._find_field_label(parser, element),
-                    })
-
-            has_amount = "amount" in base_fields
-            # FunPay answers 200 with "В этом разделе могут торговать только продавцы, прошедшие…".
-            access_denied = "price" not in base_fields and "могут торговать только" in " ".join(
-                parser.get_text(" ").split()
-            )
-
-            logger.debug(f"Form node {node_id}: {len(base_fields)} fields, "
-                         f"selects={list(selects.keys())}, has_amount={has_amount}")
-
-            return {
-                "game_id": game_id,
-                "node_id": node_id,
-                "base_fields": base_fields,
-                "selects": selects,
-                "controls": controls,
-                "field_defs": list(field_defs.values()),
-                "has_amount": has_amount,
-                "access_denied": access_denied,
-            }
+            parser = BeautifulSoup(response.content.decode(), "lxml")
+            return self._parse_offer_form(parser, node_id)
 
         except Exception as e:
             logger.error(f"Ошибка получения формы категории {node_id}: {e}")
