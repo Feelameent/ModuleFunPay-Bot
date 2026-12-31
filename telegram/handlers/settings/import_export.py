@@ -24,7 +24,7 @@ from services.settings_transfer import (
     parse_import_bytes,
     preview_import,
 )
-from services import lot_import_report
+from services import lot_import_report, lot_text_update
 from telegram.keyboards.settings_import_export_kb import ImportExportKeyboards
 from telegram.handlers.settings.ui import (
     settings_error,
@@ -1084,10 +1084,13 @@ async def _process_import_lots(
         for lot_data in content:
             processed += 1
 
-            result = await asyncio.to_thread(
-                fp_account.create_lot,
-                lot_data,
-            )
+            if lot_data.get(lot_text_update.KEY):
+                result = await asyncio.to_thread(lot_text_update.update_description, fp_account, lot_data)
+            else:
+                result = await asyncio.to_thread(
+                    fp_account.create_lot,
+                    lot_data,
+                )
 
             if result.get("success"):
                 created += 1

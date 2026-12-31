@@ -1940,4 +1940,6 @@ CATALOG: dict[str, str] = {
     'Тип': 'Type',
     'Количество в наличии': 'Quantity in stock',
     'Товары автовыдачи': 'Auto-delivery items',
+    'Лот не найден на FunPay': 'Lot not found on FunPay',
+    'Название лота не совпало, описание не изменено': 'The lot title did not match, the description was not changed',
 }
